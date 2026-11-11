@@ -22,6 +22,10 @@ import com.yandex.mobile.ads.common.AdRequest
 import com.yandex.mobile.ads.common.AdRequestError
 import com.yandex.mobile.ads.common.ImpressionData
 import com.yandex.mobile.ads.common.YandexAds
+import com.yandex.mobile.ads.interstitial.InterstitialAd
+import com.yandex.mobile.ads.interstitial.InterstitialAdEventListener
+import com.yandex.mobile.ads.interstitial.InterstitialAdLoadListener
+import com.yandex.mobile.ads.interstitial.InterstitialAdLoader
 import com.yandex.mobile.ads.nativeads.NativeAd
 import com.yandex.mobile.ads.nativeads.NativeAdEventListener
 import com.yandex.mobile.ads.nativeads.NativeAdLoadListener
@@ -48,6 +52,10 @@ internal class AstroAdsController(
     private var nativeLoader: NativeAdLoader? = null
     private var appOpenLoader: AppOpenAdLoader? = null
     private var appOpenAd: AppOpenAd? = null
+    private var resultAdPreloadPending = false
+    private var resultAdLoader: InterstitialAdLoader? = null
+    private var preparedResultAd: InterstitialAd? = null
+    private var showingResultAd: InterstitialAd? = null
 
     init { activity.lifecycle.addObserver(this) }
 
@@ -85,20 +93,53 @@ internal class AstroAdsController(
             nativeRequested = false
             nativeAd?.setNativeAdEventListener(null)
             nativeAd = null
+            clearPreparedResultAd()
+        }
+    }
+
+    fun prepareResultAd() {
+        if (closed || !advertisingEnabled || BuildConfig.YAN_RESULT_UNIT_ID.isBlank() ||
+            resultAdLoader != null || preparedResultAd != null || showingResultAd != null
+        ) return
+        resultAdPreloadPending = true
+        initialize()
+        loadResultAdIfRequested()
+    }
+
+    fun showResultAdIfReady() {
+        val ad = preparedResultAd ?: return
+        if (!canPresent() || !activity.hasWindowFocus() || !startupPolicy.finished ||
+            appOpenShowing || showingResultAd != null
+        ) return
+        preparedResultAd = null
+        showingResultAd = ad
+        try {
+            ad.setAdEventListener(object : InterstitialAdEventListener {
+                override fun onAdShown() { Log.d(TAG, "result_ad_shown") }
+                override fun onAdFailedToShow(adError: AdError) { finishResultAd(ad) }
+                override fun onAdDismissed() { finishResultAd(ad) }
+                override fun onAdClicked() = Unit
+                override fun onAdImpression(impressionData: ImpressionData?) {
+                    Log.d(TAG, "result_ad_impression")
+                }
+            })
+            ad.show(activity)
+        } catch (_: Exception) {
+            finishResultAd(ad)
         }
     }
 
     private fun initialize() {
         if (closed || !advertisingEnabled || initializationRequested) return
         initializationRequested = true
-        // Showing ads is a display preference. Configure the age-restricted SDK mode before it starts.
-        YandexAds.setUserConsent(false)
-        YandexAds.setAgeRestricted(true)
-        YandexAds.setLocationTracking(false)
-        YandexAds.setAppAdAnalyticsReporting(false)
-        YandexAds.enableLogging(BuildConfig.DEBUG)
-        val owner = WeakReference(this)
         try {
+            // Configure the age-restricted SDK mode before it starts.
+            YandexAds.setUserConsent(false)
+            YandexAds.setAgeRestricted(true)
+            YandexAds.setLocationTracking(false)
+            YandexAds.setAppAdAnalyticsReporting(false)
+            YandexAds.enableLogging(BuildConfig.DEBUG)
+            val owner = WeakReference(this)
             YandexAds.initialize(activity.applicationContext) {
                 owner.get()?.onInitialized()
             }
@@ -156,6 +197,52 @@ internal class AstroAdsController(
             }
         }
         loadNativeIfAllowed()
+        loadResultAdIfRequested()
+    }
+
+    private fun loadResultAdIfRequested() {
+        if (!resultAdPreloadPending || !initialized || !advertisingEnabled || closed) return
+        resultAdPreloadPending = false
+        try {
+            val loader = InterstitialAdLoader(activity.application)
+            resultAdLoader = loader
+            Log.d(TAG, "result_ad_loading")
+            loader.loadAd(
+                AdRequest.Builder(BuildConfig.YAN_RESULT_UNIT_ID).build(),
+                object : InterstitialAdLoadListener {
+                    override fun onAdLoaded(interstitialAd: InterstitialAd) {
+                        if (resultAdLoader !== loader) return
+                        resultAdLoader = null
+                        preparedResultAd = interstitialAd
+                        Log.d(TAG, "result_ad_loaded")
+                    }
+
+                    override fun onAdFailedToLoad(error: AdRequestError) {
+                        if (resultAdLoader !== loader) return
+                        resultAdLoader = null
+                        Log.d(TAG, "result_ad_load_failed:${error.code}")
+                    }
+                }
+            )
+        } catch (_: Exception) {
+            resultAdLoader = null
+            Log.w(TAG, "result_ad_request_failed")
+        }
+    }
+
+    private fun clearPreparedResultAd() {
+        resultAdPreloadPending = false
+        preparedResultAd = null
+        val loader = resultAdLoader
+        resultAdLoader = null
+        loader?.cancelLoading()
+    }
+
+    private fun finishResultAd(ad: InterstitialAd) {
+        if (showingResultAd !== ad) return
+        showingResultAd = null
+        ad.setAdEventListener(null)
+        Log.d(TAG, "result_ad_finished")
     }
 
     private fun canPresent() = !closed && advertisingEnabled && !activity.isFinishing && !activity.isDestroyed &&
@@ -227,6 +314,8 @@ internal class AstroAdsController(
         appOpenAd?.setAdEventListener(null)
         appOpenAd = null
         appOpenShowing = false
+        clearPreparedResultAd()
+        showingResultAd?.let(::finishResultAd)
         activity.lifecycle.removeObserver(this)
     }
 

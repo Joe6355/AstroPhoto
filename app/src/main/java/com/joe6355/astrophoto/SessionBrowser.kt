@@ -593,7 +593,9 @@ fun SessionDetailsScreen(
     onDeleted: (String) -> Unit,
     onOpenHelp: (HelpTopic) -> Unit,
     initialManagementAction: SessionManagementAction? = null,
-    onManagementActionHandled: () -> Unit = {}
+    onManagementActionHandled: () -> Unit = {},
+    onPrepareResultAd: () -> Unit = {},
+    onShowResultAd: () -> Unit = {}
 ) {
     val detailsListState = rememberLazyListState()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -873,6 +875,7 @@ fun SessionDetailsScreen(
         timelapseStatus = null
         timelapseProgress = SessionTimelapseProgress("Подготовка кадров", 0, 1)
         lastTimelapseResult = null
+        onPrepareResultAd()
         coroutineScope.launch {
             val result = timelapseExporter.export(currentSummary, timelapseFps) { progress ->
                 timelapseProgress = progress
@@ -889,7 +892,18 @@ fun SessionDetailsScreen(
                     "Ошибка таймлапса: ${it.message ?: "неизвестная ошибка"}"
                 }
             )
+            if (result.isSuccess && !showingFrames && !showingProcessedResults &&
+                !managementInProgress && !exportInProgress
+            ) {
+                onShowResultAd()
+            }
         }
+    }
+
+    LaunchedEffect(session.folderName) { onPrepareResultAd() }
+
+    LaunchedEffect(stackingInProgress) {
+        if (stackingInProgress) onPrepareResultAd()
     }
 
     LaunchedEffect(
@@ -924,9 +938,15 @@ fun SessionDetailsScreen(
             session = currentSummary,
             initialEditorFileName = pendingEditorFileName,
             onBack = {
+                val completedNewProcessing = pendingEditorFileName != null
                 showingProcessedResults = false
                 pendingEditorFileName = null
                 checkRefreshKey++
+                if (completedNewProcessing && !timelapseInProgress && !exportInProgress &&
+                    !managementInProgress
+                ) {
+                    onShowResultAd()
+                }
             }
         )
         return

@@ -52,6 +52,7 @@ android {
 
         buildConfigField("String", "YAN_NATIVE_UNIT_ID", "\"R-M-20351551-1\"")
         buildConfigField("String", "YAN_APP_OPEN_UNIT_ID", "\"R-M-20351551-2\"")
+        buildConfigField("String", "YAN_RESULT_UNIT_ID", "\"\"")
 
         manifestPlaceholders["astrophotoAppLabel"] = providers
             .gradleProperty("astrophoto.installAppLabel").getOrElse("@string/app_name")
@@ -73,6 +74,7 @@ android {
         debug {
             buildConfigField("String", "YAN_NATIVE_UNIT_ID", "\"demo-native-content-yandex\"")
             buildConfigField("String", "YAN_APP_OPEN_UNIT_ID", "\"demo-appopenad-yandex\"")
+            buildConfigField("String", "YAN_RESULT_UNIT_ID", "\"demo-interstitial-yandex\"")
         }
         release {
             if (hasReleaseSigning) {

@@ -357,6 +357,14 @@ private fun AstroPhotoApp(
                             helpReturnScreen = AppScreen.SessionDetails
                             helpInitialTopic = topic
                             navigateTo(AppScreen.Help)
+                        },
+                        onPrepareResultAd = { advertising?.prepareResultAd() },
+                        onShowResultAd = {
+                            if (currentScreen == AppScreen.SessionDetails && !showExitDialog &&
+                                processingFailure == null && interruptedProcessing.isEmpty()
+                            ) {
+                                advertising?.showResultAdIfReady()
+                            }
                         }
                     )
                 } ?: run {
