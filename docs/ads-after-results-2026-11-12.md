@@ -20,6 +20,12 @@
 
 Точки показа в [SessionBrowser.kt](../app/src/main/java/com/joe6355/astrophoto/SessionBrowser.kt) связаны с [контроллером рекламы](../app/src/main/java/com/joe6355/astrophoto/ads/AstroAdsController.kt) через [MainActivity.kt](../app/src/main/java/com/joe6355/astrophoto/MainActivity.kt). ID блоков заданы в [конфигурации сборки](../app/build.gradle.kts).
 
+## Установка на Xiaomi 12.11
+
+Тот же APK установлен как отдельная `AstroPhoto-QA` в основном профиле Redmi Note 12 (`23021RAA2Y`, Android 13). После подтверждения установки для этой сборки на Xiaomi сверены SHA-256, пакет `com.joe6355.astrophoto.adsqa20261111results` и код версии 9. Список и версии прежних пакетов AstroPhoto совпали. Холодный запуск прошёл, `MainActivity` QA получила фокус.
+
+Доказательства установки и запуска сохранены локально в `xiaomi-qa-install.json` и `xiaomi-qa-launch.log`. Сценарии рекламных показов подтверждены на эмуляторе. На Xiaomi в этом блоке проверены установка и запуск QA.
+
 ## Подключение для релиза
 
 Debug использует `demo-interstitial-yandex`. Поле `YAN_RESULT_UNIT_ID` в release оставлено пустым до подключения отдельного блока «Межстраничная реклама» в РСЯ. [Настройка блока](https://ads.yandex.com/helpcenter/ru/monetization/ad-unit/interstitial).
