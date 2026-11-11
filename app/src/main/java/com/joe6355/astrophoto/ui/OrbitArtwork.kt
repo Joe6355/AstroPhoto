@@ -7,18 +7,31 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -148,6 +161,64 @@ fun OrbitArtwork(modifier: Modifier = Modifier, scene: OrbitScene = OrbitScene.M
 
 enum class OrbitDestination(val label: String) {
     HOME("Главная"), CAMERA("Камера"), SESSIONS("Съёмки")
+}
+
+@Composable
+internal fun OrbitAppLayout(
+    selected: OrbitDestination?,
+    navigationEnabled: Boolean,
+    fullWidth: Boolean,
+    onSelected: (OrbitDestination) -> Unit,
+    content: @Composable () -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val useRail = maxWidth >= 600.dp && maxHeight >= 480.dp
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (useRail && selected != null) {
+                    OrbitNavigationRail(selected, onSelected, navigationEnabled)
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    val width = if (useRail && !fullWidth) Modifier.widthIn(max = 1040.dp) else Modifier
+                    Box(width.fillMaxSize()) { content() }
+                }
+            }
+            if (!useRail && selected != null) {
+                OrbitNavigationBar(selected, onSelected, navigationEnabled)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrbitNavigationRail(
+    selected: OrbitDestination,
+    onSelected: (OrbitDestination) -> Unit,
+    enabled: Boolean
+) {
+    NavigationRail(
+        containerColor = MaterialTheme.colorScheme.background,
+        windowInsets = WindowInsets(0, 0, 0, 0)
+    ) {
+        val colors = NavigationRailItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.primary,
+            selectedTextColor = MaterialTheme.colorScheme.primary,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OrbitDestination.entries.forEach { destination ->
+            NavigationRailItem(
+                selected = destination == selected,
+                onClick = { onSelected(destination) },
+                enabled = enabled,
+                icon = { OrbitNavigationIcon(destination) },
+                label = { Text(destination.label, style = MaterialTheme.typography.labelSmall) },
+                colors = colors
+            )
+        }
+    }
 }
 
 @Composable

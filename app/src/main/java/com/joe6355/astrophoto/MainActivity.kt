@@ -63,7 +63,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
 import com.joe6355.astrophoto.ui.theme.AstroColors
 import com.joe6355.astrophoto.ui.OrbitDestination
-import com.joe6355.astrophoto.ui.OrbitNavigationBar
+import com.joe6355.astrophoto.ui.OrbitAppLayout
 import com.joe6355.astrophoto.ads.AstroAdProcess
 import com.joe6355.astrophoto.ads.AstroAdsController
 import com.joe6355.astrophoto.ads.HomeNativeAdCard
@@ -277,8 +277,23 @@ private fun AstroPhotoApp(
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        OrbitAppLayout(
+            selected = when (currentScreen) {
+                AppScreen.Diagnostics -> OrbitDestination.HOME
+                AppScreen.Camera -> OrbitDestination.CAMERA
+                AppScreen.Sessions, AppScreen.SessionDetails -> OrbitDestination.SESSIONS
+                else -> null
+            },
+            navigationEnabled = currentScreen != AppScreen.Camera || cameraNavigationEnabled,
+            fullWidth = currentScreen == AppScreen.Camera,
+            onSelected = { destination ->
+                navigation.navigateTopLevel(when (destination) {
+                    OrbitDestination.HOME -> AppScreen.Diagnostics
+                    OrbitDestination.CAMERA -> AppScreen.Camera
+                    OrbitDestination.SESSIONS -> AppScreen.Sessions
+                })
+            }
+        ) {
         val screenAvailableWithoutCamera = currentScreen == AppScreen.Diagnostics ||
             currentScreen == AppScreen.Sessions || currentScreen == AppScreen.SessionDetails ||
             currentScreen == AppScreen.DiagnosticsDetails ||
@@ -471,24 +486,6 @@ private fun AstroPhotoApp(
                 onOpenAbout = {
                     aboutReturnScreen = AppScreen.Diagnostics
                     navigateTo(AppScreen.About)
-                }
-            )
-        }
-        }
-        if (currentScreen in listOf(AppScreen.Diagnostics, AppScreen.Camera, AppScreen.Sessions, AppScreen.SessionDetails)) {
-            OrbitNavigationBar(
-                selected = when (currentScreen) {
-                    AppScreen.Diagnostics -> OrbitDestination.HOME
-                    AppScreen.Camera -> OrbitDestination.CAMERA
-                    else -> OrbitDestination.SESSIONS
-                },
-                enabled = currentScreen != AppScreen.Camera || cameraNavigationEnabled,
-                onSelected = { destination ->
-                    navigation.navigateTopLevel(when (destination) {
-                        OrbitDestination.HOME -> AppScreen.Diagnostics
-                        OrbitDestination.CAMERA -> AppScreen.Camera
-                        OrbitDestination.SESSIONS -> AppScreen.Sessions
-                    })
                 }
             )
         }

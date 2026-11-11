@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -234,6 +235,7 @@ fun CameraSettingsPanel(
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .then(if (maxWidth >= 600.dp && maxHeight >= 480.dp) Modifier.widthIn(max = 680.dp) else Modifier)
                 .fillMaxWidth()
                 // Read the drag offset in placement: settings retain constant constraints.
                 .offset { IntOffset(0, motion.offset.floatValue.roundToInt()) }

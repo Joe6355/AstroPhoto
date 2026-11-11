@@ -62,24 +62,18 @@ fun AstroHomeScreen(
     val heroSecondary = if (light) AstroColors.TextSecondary else MaterialTheme.colorScheme.onSurfaceVariant
     val heroAccent = if (light) AstroColors.Primary else MaterialTheme.colorScheme.primary
     BoxWithConstraints(modifier.fillMaxSize().safeDrawingPadding()) {
-    val density = LocalDensity.current
-    var supportingHeight by remember { mutableIntStateOf(0) }
-    var heroHeaderHeight by remember { mutableIntStateOf(0) }
-    val heroContentTopPadding = maxOf(
-        76.dp,
-        with(density) { heroHeaderHeight.toDp() } + 10.dp
-    )
-    val heroHeight = if (supportingHeight == 0) 286.dp else
-        (maxHeight - with(density) { supportingHeight.toDp() } - 48.dp).coerceAtLeast(286.dp)
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag(AstroTestTags.HomeScreen),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Column(Modifier.fillMaxWidth().testTag(AstroTestTags.HomeMainContent),
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(Modifier.fillMaxWidth().heightIn(min = heroHeight).clip(MaterialTheme.shapes.large)
+        val density = LocalDensity.current
+        val wide = maxWidth >= 700.dp && maxHeight >= 420.dp
+        var supportingHeight by remember { mutableIntStateOf(0) }
+        var heroHeaderHeight by remember { mutableIntStateOf(0) }
+        val heroContentTopPadding = maxOf(76.dp, with(density) { heroHeaderHeight.toDp() } + 10.dp)
+        val heroHeight = when {
+            wide -> (maxHeight - 40.dp).coerceIn(286.dp, 540.dp)
+            supportingHeight == 0 -> 286.dp
+            else -> (maxHeight - with(density) { supportingHeight.toDp() } - 48.dp).coerceAtLeast(286.dp)
+        }
+        val hero: @Composable (Modifier) -> Unit = { slot ->
+                Box(slot.heightIn(min = heroHeight).clip(MaterialTheme.shapes.large)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)) {
                     OrbitArtwork(Modifier.matchParentSize(), scene = scene, animated = true)
                     FlowRow(Modifier.align(Alignment.TopStart).fillMaxWidth()
@@ -105,8 +99,13 @@ fun AstroHomeScreen(
                             color = heroSecondary)
                     }
                 }
-                Column(Modifier.fillMaxWidth().onSizeChanged { supportingHeight = it.height },
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        }
+        val actions: @Composable (Modifier) -> Unit = { slot ->
+            Column(slot, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().onSizeChanged { supportingHeight = it.height },
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 Column {
                     AstroPrimaryButton("Начать съёмку", onOpenCamera,
                         Modifier.fillMaxWidth().testTag(AstroTestTags.HomePrimaryAction))
@@ -147,6 +146,26 @@ fun AstroHomeScreen(
                 nativeAdContent?.invoke()
             }
         }
-    }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().testTag(AstroTestTags.HomeScreen),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                val panel = Modifier.fillMaxWidth().testTag(AstroTestTags.HomeMainContent)
+                if (wide) {
+                    Row(panel, horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        hero(Modifier.weight(1.15f))
+                        actions(Modifier.weight(0.85f))
+                    }
+                } else {
+                    Column(panel, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        hero(Modifier.fillMaxWidth())
+                        actions(Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
     }
 }
