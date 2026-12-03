@@ -12,7 +12,10 @@ import java.util.zip.GZIPInputStream
 internal class PlannerPlaceStore(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("astrophoto_planner_place", Context.MODE_PRIVATE))
 
-    val prefersDevice get() = prefs.getBoolean("device", false)
+    // Before 0.10.2 all users had to pick a place. Keep that place available in the picker.
+    fun manualOverride() = if (prefs.getBoolean("manualOverride", false)) savedPlace() else null
+    val requestedPermission get() = prefs.getBoolean("asked", false)
+    fun notePermissionRequest() = prefs.edit { putBoolean("asked", true) }
 
     fun savedPlace(): PlannerPlace? {
         val name = prefs.getString("name", null) ?: return null
@@ -21,9 +24,14 @@ internal class PlannerPlaceStore(private val prefs: SharedPreferences) {
     }
 
     fun select(place: PlannerPlace, fromDevice: Boolean) = prefs.edit {
-        clear()
-        putBoolean("device", fromDevice)
-        if (!fromDevice) {
+        remove("device")
+        putBoolean("manualOverride", !fromDevice)
+        if (fromDevice) {
+            remove("name")
+            remove("latitude")
+            remove("longitude")
+            remove("zone")
+        } else {
             putString("name", place.name)
             putString("latitude", place.latitude.toString())
             putString("longitude", place.longitude.toString())

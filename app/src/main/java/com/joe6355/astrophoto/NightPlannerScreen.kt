@@ -1,239 +1,151 @@
 package com.joe6355.astrophoto
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.joe6355.astrophoto.ui.*
-import java.math.BigDecimal
-import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 private val plannerLocale = Locale.forLanguageTag("ru")
-private val dayLabel = DateTimeFormatter.ofPattern("EEE, d.MM", plannerLocale)
+private val dayLabel = DateTimeFormatter.ofPattern("EEE, d MMM", plannerLocale)
 private val clockLabel = DateTimeFormatter.ofPattern("HH:mm", plannerLocale)
-private val nextDayClockLabel = DateTimeFormatter.ofPattern("HH:mm (d.MM)", plannerLocale)
-private val startLabel = DateTimeFormatter.ofPattern("d MMM, HH:mm (XXX)", plannerLocale)
-private val placeSaver = listSaver<PlannerPlace?, Any>(
-    save = { place -> place?.let { listOf(it.name, it.latitude, it.longitude, it.zone.id) }.orEmpty() },
-    restore = { if (it.size == 4) PlannerPlace(it[0] as String, it[1] as Double, it[2] as Double, ZoneId.of(it[3] as String)) else null }
-)
 
 @Composable
-internal fun NightPlannerScreen(settings: SavedCameraSettings, store: PlannerPlaceStore, onBack: () -> Unit, onOpenCamera: (PlannedSeries) -> Unit) {
-    var selectedPlace by rememberSaveable(stateSaver = placeSaver) { mutableStateOf(store.savedPlace()) }
+private fun plannerNow(): Instant {
+    val lifecycle = LocalContext.current.findComponentActivity()?.lifecycle
+    val now by produceState(Instant.now(), lifecycle) {
+        lifecycle?.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                value = Instant.now()
+                delay(2_000)
+            }
+        }
+    }
+    return now
+}
+
+@Composable
+internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Boolean, requestCamera: () -> Unit,
+                                onBack: () -> Unit, onOpenCamera: () -> Unit) {
+    var selectedPlace by remember(store) { mutableStateOf(store.manualOverride()) }
     var choosingPlace by rememberSaveable { mutableStateOf(false) }
-    var findingTarget by rememberSaveable { mutableStateOf(false) }
+    var finding by rememberSaveable { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf(PlannerTarget.PLEIADES) }
-    var selectedNight by rememberSaveable { mutableIntStateOf(0) }
-    var exposure by rememberSaveable { mutableStateOf(BigDecimal.valueOf(settings.exposureTimeNs, 9).stripTrailingZeros().toPlainString()) }
-    var frames by rememberSaveable { mutableStateOf(settings.seriesFrameCount.toString()) }
-    var pause by rememberSaveable { mutableIntStateOf(settings.seriesDelaySeconds) }
-    var timer by rememberSaveable { mutableIntStateOf(settings.startTimerSeconds) }
-    fun choose(newPlace: PlannerPlace, device: Boolean) {
-        store.select(newPlace, device)
-        selectedPlace = newPlace
-        selectedNight = 0
+    var forecast by rememberSaveable { mutableStateOf(false) }
+    fun choose(place: PlannerPlace, device: Boolean) {
+        store.select(place, device)
+        selectedPlace = place
         choosingPlace = false
     }
     val place = selectedPlace
     if (place == null) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            AstroTopBar("Где будете снимать?", onBack = onBack)
-            PlannerPlacePicker(null, store.prefersDevice, ::choose)
+            AstroTopBar("Место наблюдения", onBack = onBack)
+            PlannerPlacePicker(store.savedPlace(), true, store, ::choose)
         }
         return
     }
-    val now by produceState(initialValue = Instant.now()) {
-        while (true) {
-            value = Instant.now()
-            delay(60_000L)
-        }
-    }
-    val firstDate = remember(place, now) { firstPlannerNight(now, place) }
-    val series = remember(exposure, frames, pause, timer) { parsePlannedSeries(exposure, frames, pause, timer) }
+    val now = plannerNow()
+    val localClock = now.atZone(ZoneId.systemDefault())
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         AstroTopBar("План съёмки", onBack = onBack)
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-            .testTag("planner-scroll").padding(horizontal = 18.dp, vertical = 8.dp),
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column {
+                Text("Сейчас на небе", style = MaterialTheme.typography.headlineSmall)
+                Text("${localClock.format(dayLabel)} · ${localClock.format(clockLabel)}", Modifier.testTag("planner-clock"),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             AstroSecondaryButton("${place.name}  ·  Сменить место", { choosingPlace = true }, Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(7) { index ->
-                    FilterChip(selected = selectedNight == index, onClick = { selectedNight = index },
-                        label = { Text(firstDate.plusDays(index.toLong()).format(dayLabel)) })
+            AstroCard(Modifier.fillMaxWidth()) {
+                Text("На что навестись", style = MaterialTheme.typography.titleMedium)
+                PlannerTarget.entries.forEachIndexed { index, obj ->
+                    val position = remember(now, place, obj) { targetPosition(obj, place, now) }
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { target = obj; finding = true }
+                        .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(obj.label, style = MaterialTheme.typography.titleMedium)
+                            Text(skyDirectionWords(position.azimuth, position.altitude),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("›", Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.headlineSmall)
+                    }
+                    if (index < PlannerTarget.entries.lastIndex) HorizontalDivider()
                 }
             }
-            AstroSegmentedControl(PlannerTarget.entries, target, { it.label }, { target = it })
-            AstroPrimaryButton("Найти на небе", { findingTarget = true }, Modifier.fillMaxWidth())
-            key(place, target, firstDate) {
-                val week by produceState<List<PlannerNight?>?>(initialValue = null) {
-                    value = withContext(Dispatchers.Default) {
-                        (0L until 7L).map { offset ->
-                            ensureActive()
-                            try {
-                                calculatePlannerNight(firstDate.plusDays(offset), place, target)
-                            } catch (error: io.github.cosinekitty.astronomy.InternalError) {
-                                android.util.Log.w("NightPlanner", "Could not calculate a night", error)
-                                null
-                            }
-                        }
-                    }
-                }
-                val night = week?.get(selectedNight)
-                if (week == null) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                } else if (night == null) {
-                    Text("Расчёт этой ночи недоступен. Выберите другую ночь или место съёмки.")
-                } else {
-                    val minutes = Duration.between(night.span.start, night.span.end).toMinutes().toInt()
-                    val initialMinute = remember(night) { initialPlannerMinute(night, now) }
-                    var minute by rememberSaveable(night.date.toEpochDay()) { mutableIntStateOf(initialMinute) }
-                    val start = night.span.start.plusSeconds(minute * 60L)
-                    val position = remember(start, place, target) { targetPosition(target, place, start) }
-                    AstroCard(Modifier.fillMaxWidth()) {
-                        Text("Ночь ${night.date.format(dayLabel)} → ${night.date.plusDays(1).format(dayLabel)}",
-                            style = MaterialTheme.typography.titleMedium)
-                        PlannerBand("Астрономическая ночь", night.darkness, night.span, start, place.zone,
-                            MaterialTheme.colorScheme.secondary)
-                        PlannerBand("Без Луны", night.moonless, night.span, start, place.zone, MaterialTheme.colorScheme.primary)
-                        PlannerBand("Без Луны и цель над горизонтом", night.windows, night.span, start, place.zone,
-                            MaterialTheme.colorScheme.tertiary)
-                        night.emptyReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    }
-                    AstroCard(Modifier.fillMaxWidth()) {
-                        Text("Начало серии", style = MaterialTheme.typography.titleSmall)
-                        Text(start.atZone(place.zone).format(startLabel), style = MaterialTheme.typography.titleLarge)
-                        val altitude = position.altitude.roundToInt()
-                        val azimuth = position.azimuth.roundToInt().mod(360)
-                        if (position.altitude >= 0) Text(skyDirectionWords(position.azimuth, position.altitude))
-                        Text("${target.label} · ${compassDirection(position.azimuth)} $azimuth° · высота $altitude°" +
-                            if (position.altitude < 0) " (под горизонтом)" else "")
-                        AstroSlider(minute.toFloat(), { minute = it.roundToInt() },
-                            Modifier.fillMaxWidth().semantics { contentDescription = "Время начала серии" },
-                            valueRange = 0f..(minutes - 1).toFloat())
-                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            AstroTextButton("−1 мин", { minute-- }, enabled = minute > 0)
-                            AstroTextButton("К окну", {
-                                val window = night.windows.firstOrNull { it.start > start } ?: night.windows.first()
-                                minute = minuteAtOrAfter(night, window.start)
-                            }, enabled = night.windows.isNotEmpty())
-                            AstroTextButton("+1 мин", { minute++ }, enabled = minute < minutes - 1)
-                        }
-                    }
-                    AstroCard(Modifier.fillMaxWidth()) {
-                        Text("Параметры серии", style = MaterialTheme.typography.titleMedium)
-                        OutlinedTextField(exposure, { exposure = it }, label = { Text("Выдержка, с") },
-                            modifier = Modifier.fillMaxWidth().testTag("planner-exposure"), singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                        OutlinedTextField(frames, { frames = it }, label = { Text("Число кадров") },
-                            modifier = Modifier.fillMaxWidth().testTag("planner-frames"), singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                        Text("Пауза между кадрами", style = MaterialTheme.typography.labelLarge)
-                        AstroSegmentedControl(SERIES_DELAYS_SECONDS, pause, { "$it с" }, { pause = it })
-                        Text("Таймер старта", style = MaterialTheme.typography.labelLarge)
-                        AstroSegmentedControl(START_TIMER_SECONDS, timer, { "$it с" }, { timer = it })
-                        if (series == null) {
-                            Text("Введите положительную выдержку в секундах и от 1 до 500 кадров.")
-                        } else {
-                            Text("Длительность ≈ ${formatSeriesDuration(series.durationMillis)}", style = MaterialTheme.typography.titleSmall)
-                            val end = night.windows.firstOrNull { start in it }?.end
-                            Text(when {
-                                end == null -> "В выбранное время условия для цели не совпадают."
-                                series.fits(start, night.windows) -> "Серия помещается до ${end.atZone(place.zone).format(clockLabel)}."
-                                else -> "До конца интервала ≈ ${formatSeriesDuration(Duration.between(start, end).toMillis())}. Сократите серию или начните раньше."
-                            })
-                        }
-                        AstroPrimaryButton("Открыть камеру", { series?.let(onOpenCamera) },
-                            Modifier.fillMaxWidth().testTag("planner-open-camera"), enabled = series != null)
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
+            AstroTextButton(if (forecast) "Скрыть прогноз" else "Прогноз на 7 ночей", { forecast = !forecast })
+            if (forecast) NightForecast(place, target, now) { target = it }
         }
     }
-    if (findingTarget) Dialog(onDismissRequest = { findingTarget = false },
+    if (finding) Dialog(onDismissRequest = { finding = false },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        SkyFinderScreen(place, target, onBack = { findingTarget = false }, onCamera = series?.let { plan ->
-            { findingTarget = false; onOpenCamera(plan) }
-        })
+        SkyFinderScreen(place, target, now, cameraPermission, requestCamera, onBack = { finding = false },
+            onCamera = { finding = false; onOpenCamera() })
     }
     if (choosingPlace) Dialog(onDismissRequest = { choosingPlace = false }) {
         Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
             Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
-                AstroTopBar("Место съёмки", onBack = { choosingPlace = false })
-                PlannerPlacePicker(place, false, ::choose)
+                AstroTopBar("Место наблюдения", onBack = { choosingPlace = false })
+                PlannerPlacePicker(store.savedPlace(), false, store, ::choose)
             }
         }
     }
 }
 
-private fun initialPlannerMinute(night: PlannerNight, now: Instant): Int {
-    val window = night.windows.firstOrNull { it.end > now }
-    val preferred = when {
-        window == null -> now.takeIf { it in night.span } ?: night.span.start.plusSeconds(12 * 3600)
-        now in window -> now
-        else -> window.start
-    }
-    return minuteAtOrAfter(night, preferred)
-}
-
-private fun minuteAtOrAfter(night: PlannerNight, time: Instant): Int {
-    val millis = Duration.between(night.span.start, time).toMillis()
-    val last = Duration.between(night.span.start, night.span.end).toMinutes().toInt() - 1
-    return ((millis + 59_999) / 60_000).toInt().coerceIn(0, last)
-}
-
 @Composable
-private fun PlannerBand(
-    label: String, intervals: List<NightInterval>, span: NightInterval, selected: Instant, zone: ZoneId, color: Color
-) {
-    val track = MaterialTheme.colorScheme.outlineVariant
-    val marker = MaterialTheme.colorScheme.onSurface
-    val widthMillis = Duration.between(span.start, span.end).toMillis().toFloat()
-    fun fraction(time: Instant) = Duration.between(span.start, time).toMillis() / widthMillis
-    Text(label, style = MaterialTheme.typography.labelLarge)
-    Canvas(Modifier.fillMaxWidth().height(12.dp)) {
-        val y = size.height / 2
-        drawLine(track, Offset(0f, y), Offset(size.width, y), strokeWidth = 5.dp.toPx())
-        intervals.forEach {
-            drawLine(color, Offset(fraction(it.start) * size.width, y), Offset(fraction(it.end) * size.width, y), 6.dp.toPx())
+private fun NightForecast(place: PlannerPlace, target: PlannerTarget, now: Instant, onTarget: (PlannerTarget) -> Unit) {
+    val first = firstPlannerNight(now, place)
+    AstroCard(Modifier.fillMaxWidth()) {
+        Text("Безлунные окна", style = MaterialTheme.typography.titleMedium)
+        Text("Когда темно и цель над горизонтом · ${place.zone.id}", style = MaterialTheme.typography.bodySmall)
+        AstroSegmentedControl(PlannerTarget.entries, target, { it.label }, onTarget)
+        key(first, place, target) {
+            val week by produceState<List<PlannerNight?>?>(null) {
+                value = withContext(Dispatchers.Default) {
+                    (0L..6L).map { offset ->
+                        ensureActive()
+                        try { calculatePlannerNight(first.plusDays(offset), place, target) }
+                        catch (error: io.github.cosinekitty.astronomy.InternalError) {
+                            android.util.Log.w("NightPlanner", "Could not calculate a night", error)
+                            null
+                        }
+                    }
+                }
+            }
+            if (week == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            week?.forEachIndexed { index, night ->
+                Text(first.plusDays(index.toLong()).format(dayLabel), style = MaterialTheme.typography.labelLarge)
+                Text(night?.windows?.takeIf { it.isNotEmpty() }?.joinToString(" · ") {
+                    fun time(at: Instant): String {
+                        val local = at.plusSeconds(30).atZone(place.zone)
+                        val clock = local.format(clockLabel)
+                        return if (place.zone.rules.getValidOffsets(local.toLocalDateTime()).size > 1) "$clock (${local.offset})" else clock
+                    }
+                    "${time(it.start)} – ${time(it.end)}"
+                } ?: night?.emptyReason ?: "Расчёт недоступен", style = MaterialTheme.typography.bodyMedium)
+            }
         }
-        val x = fraction(selected) * size.width
-        drawLine(marker, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
     }
-    Text(intervals.joinToString("  ·  ") { interval ->
-        fun clock(t: Instant): String {
-            val local = t.plusSeconds(30).atZone(zone)
-            val time = if (local.toLocalDate() == span.start.atZone(zone).toLocalDate()) local.format(clockLabel)
-                else local.format(nextDayClockLabel)
-            return if (zone.rules.getValidOffsets(local.toLocalDateTime()).size > 1) "$time (${local.offset})" else time
-        }
-        "${clock(interval.start)} – ${clock(interval.end)}"
-    }.ifEmpty { "Нет интервала" }, style = MaterialTheme.typography.bodySmall)
 }

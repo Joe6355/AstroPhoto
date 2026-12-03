@@ -18,6 +18,28 @@ internal data class FinderProjection(val right: Double, val up: Double, val dist
     }
 }
 
+/** Focal length in native preview pixels, after the camera crops the sensor to the stream aspect. */
+internal data class FinderOptics(val fx: Double, val fy: Double, val width: Int, val height: Int, val sensorTurns: Int) {
+    /** Offset in displayed pixels from the optical axis of a centre-cropped rear preview. */
+    fun offset(target: FinderProjection, viewWidth: Float, viewHeight: Float, displayTurns: Int): Pair<Float, Float>? {
+        if (target.distance >= 90.0 || viewWidth <= 0 || viewHeight <= 0) return null
+        val swapped = (sensorTurns - displayTurns).mod(2) != 0
+        val scale = max(viewWidth / (if (swapped) height else width), viewHeight / (if (swapped) width else height))
+        val depth = cos(Math.toRadians(target.distance))
+        return (scale * (if (swapped) fy else fx) * target.right / depth).toFloat() to
+            (-scale * (if (swapped) fx else fy) * target.up / depth).toFloat()
+    }
+}
+
+internal fun finderOptics(focalMm: Double, cropWidthMm: Double, cropHeightMm: Double,
+                          width: Int, height: Int, sensorTurns: Int): FinderOptics? {
+    if (width <= 0 || height <= 0 || listOf(focalMm, cropWidthMm, cropHeightMm).any { !it.isFinite() || it <= 0 }) return null
+    val aspect = width.toDouble() / height
+    val streamWidthMm = min(cropWidthMm, cropHeightMm * aspect)
+    val streamHeightMm = min(cropHeightMm, cropWidthMm / aspect)
+    return FinderOptics(focalMm * width / streamWidthMm, focalMm * height / streamHeightMm, width, height, sensorTurns)
+}
+
 /** Android's rotation matrix maps device X/Y/Z to magnetic east/north/up. The rear camera faces -Z. */
 internal fun projectFinderTarget(azimuth: Double, altitude: Double, declination: Double,
                                  rotation: FloatArray, displayQuarterTurns: Int): FinderProjection {

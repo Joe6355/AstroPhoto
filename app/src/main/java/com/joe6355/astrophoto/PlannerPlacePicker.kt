@@ -1,6 +1,9 @@
 package com.joe6355.astrophoto
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -23,11 +26,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun PlannerPlacePicker(current: PlannerPlace?, resumeDevice: Boolean, onSelect: (PlannerPlace, Boolean) -> Unit) {
+internal fun PlannerPlacePicker(current: PlannerPlace?, autoStart: Boolean, store: PlannerPlaceStore, onSelect: (PlannerPlace, Boolean) -> Unit) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var manual by rememberSaveable { mutableStateOf(false) }
-    var locating by rememberSaveable { mutableStateOf(resumeDevice && context.hasPlannerLocationPermission()) }
+    var locating by rememberSaveable { mutableStateOf(autoStart && context.hasPlannerLocationPermission()) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     val select by rememberUpdatedState(onSelect)
     var finished by remember { mutableStateOf(false) }
@@ -37,9 +40,27 @@ internal fun PlannerPlacePicker(current: PlannerPlace?, resumeDevice: Boolean, o
         locating = false
         select(place, device)
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    fun permissionResult() {
         locating = context.hasPlannerLocationPermission()
         if (!locating) message = "Доступ к местоположению выключен. Можно найти город по названию."
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissionResult() }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { permissionResult() }
+    fun requestPlace() {
+        message = null
+        when {
+            context.hasPlannerLocationPermission() -> locating = true
+            store.requestedPermission && context.findComponentActivity()
+                ?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) == false ->
+                settings.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+            else -> {
+                store.notePermissionRequest()
+                permission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (autoStart && !context.hasPlannerLocationPermission() && !store.requestedPermission) requestPlace()
     }
     LaunchedEffect(locating) {
         if (locating) {
@@ -53,18 +74,15 @@ internal fun PlannerPlacePicker(current: PlannerPlace?, resumeDevice: Boolean, o
     }
     Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        AstroPrimaryButton(if (locating) "Определяем место…" else "Моё местоположение", {
-            message = null
-            if (context.hasPlannerLocationPermission()) locating = true
-            else permission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
-        }, Modifier.fillMaxWidth(), enabled = !locating)
+        AstroPrimaryButton(if (locating) "Определяем место…" else "Моё местоположение", ::requestPlace,
+            Modifier.fillMaxWidth(), enabled = !locating)
         if (locating) LinearProgressIndicator(Modifier.fillMaxWidth())
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        OutlinedTextField(query, { query = it }, label = { Text("Найти город") }, singleLine = true,
+        OutlinedTextField(query, { query = it; locating = false }, label = { Text("Найти город") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
         if (query.isBlank()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                plannerCities.forEach { city ->
+                (listOfNotNull(current) + plannerCities).distinct().forEach { city ->
                     FilterChip(selected = current == city, onClick = { finish(city, false) }, label = { Text(city.name) })
                 }
             }
@@ -99,14 +117,11 @@ internal fun PlannerPlacePicker(current: PlannerPlace?, resumeDevice: Boolean, o
 private fun ManualPlaceDialog(current: PlannerPlace?, dismiss: () -> Unit, select: (PlannerPlace) -> Unit) {
     var latitude by rememberSaveable { mutableStateOf(current?.latitude?.toString().orEmpty()) }
     var longitude by rememberSaveable { mutableStateOf(current?.longitude?.toString().orEmpty()) }
-    var zone by rememberSaveable { mutableStateOf((current?.zone ?: ZoneId.systemDefault()).id) }
-    val place = customPlannerPlace(latitude, longitude, zone)
+    val place = customPlannerPlace(latitude, longitude, ZoneId.systemDefault().id)
     AlertDialog(onDismissRequest = dismiss, title = { Text("Точка съёмки") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(latitude, { latitude = it }, label = { Text("Широта от −90 до 90") }, singleLine = true)
             OutlinedTextField(longitude, { longitude = it }, label = { Text("Долгота от −180 до 180") }, singleLine = true)
-            OutlinedTextField(zone, { zone = it }, label = { Text("Часовой пояс") }, singleLine = true,
-                supportingText = { Text("Например, Asia/Yekaterinburg или +05:00") })
         }
     }, confirmButton = { TextButton(onClick = { place?.let(select) }, enabled = place != null) { Text("Выбрать точку") } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Назад") } })

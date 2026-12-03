@@ -95,9 +95,7 @@ internal fun CameraScreen(
     onBackToDiagnostics: () -> Unit,
     onOpenHelp: (HelpTopic) -> Unit,
     onNavigationAvailabilityChanged: (Boolean) -> Unit = {},
-    onOpenSessions: () -> Unit = {},
-    plannedSeries: PlannedSeries? = null,
-    onPlanHandled: () -> Unit = {}
+    onOpenSessions: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -172,7 +170,6 @@ internal fun CameraScreen(
     var focusFwhmHistory by remember { mutableStateOf<List<Float>>(emptyList()) }
     var pendingTestShotStart by remember { mutableStateOf(false) }
     var seriesConfirmationVisible by remember { mutableStateOf(false) }
-    var plannerMessage by remember { mutableStateOf<String?>(null) }
     var shootingGoal by remember {
         mutableStateOf(
             runCatching { ShootingGoal.valueOf(savedSettings.shootingGoal) }
@@ -338,18 +335,9 @@ internal fun CameraScreen(
         }
     }
 
-    LaunchedEffect(capabilities, astroModeEnabled, plannedSeries) {
+    LaunchedEffect(capabilities, astroModeEnabled) {
         val cameraCapabilities = capabilities
-        if (plannedSeries != null) {
-            if (seriesRunning || SeriesCaptureCoordinator.state.value?.running == true || darkFramesRunning || isCapturing || testShotRunning) {
-                plannerMessage = "Камера занята съёмкой. Вернитесь к плану после завершения серии."
-            } else if (cameraCapabilities != null) {
-                plannerMessage = controls.applyPlannedSeries(plannedSeries, cameraCapabilities)
-            } else {
-                return@LaunchedEffect
-            }
-            onPlanHandled()
-        } else if (astroModeEnabled && !astroDefaultsApplied && cameraCapabilities != null) {
+        if (astroModeEnabled && !astroDefaultsApplied && cameraCapabilities != null) {
             applyAstroDefaults(cameraCapabilities)
         }
     }
@@ -1457,12 +1445,6 @@ internal fun CameraScreen(
                 onApply = { applyPreset(preset) },
                 onDismiss = { selectedPreset = null }
             )
-        }
-        plannerMessage?.let { message ->
-            AlertDialog(onDismissRequest = { plannerMessage = null }, title = { Text("План в камере") },
-                text = { Text(message) }, confirmButton = {
-                    TextButton(onClick = { plannerMessage = null }) { Text("Понятно") }
-                })
         }
         if (seriesConfirmationVisible) {
             val expectedDurationMillis = estimatedSeriesDurationMillis(

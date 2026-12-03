@@ -181,6 +181,10 @@ class CameraPreviewView @JvmOverloads constructor(
     private var headlessSurfaceTexture: SurfaceTexture? = null
     private var previewSize: Size? = null
     private var sensorOrientation = 0
+    internal var onFinderFrame: ((FinderOptics?) -> Unit)? = null
+    private var finderOptics: FinderOptics? = null
+    private var finderFrameDisplayed = false
+    private var finderDisplayRotation = -1
     private var activeTapFocusRegion: MeteringRectangle? = null
     private var activeTapFocusPoint: Pair<Float, Float>? = null
     private var tapFocusGeneration = 0
@@ -250,7 +254,15 @@ class CameraPreviewView @JvmOverloads constructor(
                 return true
             }
 
-            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
+                val notify = onFinderFrame ?: return
+                if (!active) return
+                if (display?.rotation != finderDisplayRotation) previewSize?.let { configureTransform(width, height, it) }
+                if (!finderFrameDisplayed) {
+                    finderFrameDisplayed = true
+                    notify(finderOptics)
+                }
+            }
         }
     }
 
@@ -263,6 +275,7 @@ class CameraPreviewView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (onFinderFrame != null) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 touchDownX = event.x
@@ -900,7 +913,7 @@ class CameraPreviewView @JvmOverloads constructor(
             val jpegSize = streamConfigurationMap
                 ?.getOutputSizes(ImageFormat.JPEG)
                 ?.maxByOrNull { it.width.toLong() * it.height }
-            val jpegCaptureAvailable = jpegSize?.let(::createJpegImageReader) == true
+            val jpegCaptureAvailable = onFinderFrame == null && jpegSize?.let(::createJpegImageReader) == true
             val cameraCapabilities = ManualCameraCapabilities(
                 cameraId = cameraId,
                 exposureRangeNs = exposureRangeSelection.effectiveRangeNs,
@@ -1017,6 +1030,11 @@ class CameraPreviewView @JvmOverloads constructor(
             val requestBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                 addTarget(surface)
                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                if (onFinderFrame != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    cameraCharacteristics?.get(CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES)
+                        ?.contains(CaptureRequest.SCALER_ROTATE_AND_CROP_NONE) == true) {
+                    set(CaptureRequest.SCALER_ROTATE_AND_CROP, CaptureRequest.SCALER_ROTATE_AND_CROP_NONE)
+                }
             }
             previewRequestBuilder = requestBuilder
             applyManualParameters(requestBuilder, forPreview = true)
@@ -1201,7 +1219,7 @@ class CameraPreviewView @JvmOverloads constructor(
                         reportStatus(FIRST_HEADLESS_PREVIEW_FRAME)
                     }
                 }
-            } else null
+            } else if (onFinderFrame != null) finderCaptureCallback() else null
             session.setRepeatingRequest(
                 requestBuilder.build(),
                 readyCallback,
@@ -1213,6 +1231,34 @@ class CameraPreviewView @JvmOverloads constructor(
             startExposureAnalyzerIfNeeded()
         } catch (exception: Exception) {
             reportError(exception.message ?: "Не удалось обновить параметры preview")
+        }
+    }
+
+    private fun finderCaptureCallback(): CameraCaptureSession.CaptureCallback {
+        val characteristics = cameraCharacteristics
+        val size = previewSize
+        val physical = characteristics?.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        val pixels = characteristics?.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+        val activeArray = characteristics?.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        var lastFocal: Float? = null
+        var lastCrop: Rect? = null
+        return object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+                if (captureSession !== session || !active || physical == null || pixels == null || size == null) return
+                val focal = result.get(CaptureResult.LENS_FOCAL_LENGTH) ?: return
+                val crop = result.get(CaptureResult.SCALER_CROP_REGION) ?: activeArray ?: return
+                if (lastFocal == focal && crop == lastCrop) return
+                lastFocal = focal
+                lastCrop = crop
+                val optics = finderOptics(focal.toDouble(), physical.width.toDouble() * crop.width() / pixels.width,
+                    physical.height.toDouble() * crop.height() / pixels.height, size.width, size.height, sensorOrientation / 90)
+                mainHandler.post {
+                    if (captureSession === session && active) {
+                        finderOptics = optics
+                        if (finderFrameDisplayed) onFinderFrame?.invoke(optics)
+                    }
+                }
+            }
         }
     }
 
@@ -1564,6 +1610,20 @@ class CameraPreviewView @JvmOverloads constructor(
         val centerX = viewRect.centerX()
         val centerY = viewRect.centerY()
 
+        if (onFinderFrame != null) {
+            // TextureView already applies sensor orientation, then stretches that buffer to its bounds.
+            val naturalWidth = if (sensorOrientation % 180 == 0) size.width else size.height
+            val naturalHeight = if (sensorOrientation % 180 == 0) size.height else size.width
+            val turned = rotation % 2 != 0
+            val scale = maxOf(viewWidth.toFloat() / (if (turned) naturalHeight else naturalWidth),
+                viewHeight.toFloat() / (if (turned) naturalWidth else naturalHeight))
+            matrix.setScale(naturalWidth * scale / viewWidth, naturalHeight * scale / viewHeight, centerX, centerY)
+            matrix.postRotate(-90f * rotation, centerX, centerY)
+            setTransform(matrix)
+            finderDisplayRotation = rotation
+            return
+        }
+
         when (rotation) {
             Surface.ROTATION_90, Surface.ROTATION_270 -> {
                 val bufferRect = RectF(
@@ -1607,6 +1667,8 @@ class CameraPreviewView @JvmOverloads constructor(
     private fun closeCamera() {
         openingCamera = false
         previewStarted = false
+        finderFrameDisplayed = false
+        finderOptics = null
         headlessPreviewFrameReceived = false
         previewPausedForExtendedCapture = false
         exposureAnalyzer.stop()

@@ -61,22 +61,6 @@ internal class CameraControlsState(private val savedSettings: SavedCameraSetting
         }
     }
 
-    fun applyPlannedSeries(plan: PlannedSeries, camera: ManualCameraCapabilities): String {
-        val allowed = camera.exposureRangeNs?.takeIf { camera.supportsManualSensor }
-        val actual = allowed?.let { plan.exposureNs.coerceIn(it) }
-        if (actual != null) exposureTimeNs.longValue = actual
-        captureMode.value = UiCaptureMode.SERIES
-        seriesFrameCount.intValue = plan.frames
-        seriesDelaySeconds.intValue = plan.pause
-        startTimerSeconds.intValue = plan.timer
-        astroDefaultsApplied.value = true
-        if (actual == null) return "Камера выбирает выдержку автоматически. Запланировано кадров: ${plan.frames}. Длительность зависит от фактической выдержки."
-        val duration = formatSeriesDuration(plan.copy(exposureNs = actual).durationMillis)
-        val adjustment = if (actual == plan.exposureNs) "" else
-            "Объектив ограничил выдержку с ${formatExposure(plan.exposureNs)} до ${formatExposure(actual)}. "
-        return "${adjustment}Кадров в серии — ${plan.frames}, выдержка — ${formatExposure(actual)}. Длительность ≈ $duration."
-    }
-
     fun applyPreset(preset: CameraPreset) {
         val cameraCapabilities = capabilities.value ?: return
         val adaptedPreset = adaptCameraPreset(preset, cameraCapabilities)

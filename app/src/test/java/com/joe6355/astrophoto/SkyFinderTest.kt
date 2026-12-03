@@ -7,6 +7,20 @@ class SkyFinderTest {
     // Portrait, top edge points up and the rear camera points horizontally to magnetic north.
     private val north = floatArrayOf(1f,0f,0f, 0f,0f,-1f, 0f,1f,0f)
 
+    @Test fun cameraMarkerMatchesStreamCropViewportAndDisplayRotation() {
+        // 8 x 6 mm sensor, 4 mm lens, 16:9 stream crops its height to 4.5 mm.
+        val lens = finderOptics(4.0, 8.0, 6.0, 1600, 900, 1)!!
+        assertEquals(800.0, lens.fx, 1e-8)
+        assertEquals(800.0, lens.fy, 1e-8)
+        val right = projectFinderTarget(45.0, 0.0, 0.0, north, 0)
+        assertEquals(800f, lens.offset(right, 900f, 1600f, 0)!!.first, .01f)
+        assertEquals(1600f, lens.offset(right, 1800f, 1600f, 0)!!.first, .01f)
+        assertEquals(-800f, lens.offset(projectFinderTarget(45.0, 0.0, 0.0, north, 1), 1600f, 900f, 1)!!.second, .01f)
+        assertEquals(0f, lens.offset(projectFinderTarget(0.0, 0.0, 0.0, north, 0), 900f, 1600f, 0)!!.first, .01f)
+        assertNull(lens.offset(projectFinderTarget(180.0, 0.0, 0.0, north, 0), 900f, 1600f, 0))
+        assertNull(finderOptics(0.0, 8.0, 6.0, 1600, 900, 1))
+    }
+
     @Test fun rearCameraUsesTrueNorthAndMagneticDeclinationOnce() {
         assertTrue(projectFinderTarget(15.0, 0.0, 15.0, north, 0).centered)
         val left = projectFinderTarget(0.0, 0.0, 15.0, north, 0)

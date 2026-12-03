@@ -1,11 +1,15 @@
 package com.joe6355.astrophoto
 
+import android.content.Context
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
-import org.junit.Assert.assertEquals
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
@@ -17,75 +21,77 @@ class NightPlannerScreenTest {
     private val preferences by lazy {
         InstrumentationRegistry.getInstrumentation().context.getSharedPreferences("planner_picker_ui_test", Context.MODE_PRIVATE)
     }
+    private val store by lazy { PlannerPlaceStore(preferences) }
+    @Before fun clearTestPlace() { preferences.edit().clear().commit() }
 
-    @org.junit.Before fun clearTestPlace() { preferences.edit().clear().commit() }
-
-    @Test fun namedCityTargetsAndSeriesReachTheCameraAction() {
-        val store = PlannerPlaceStore(preferences)
-        var delivered: PlannedSeries? = null
-        compose.setContent {
-            AstroPhotoTheme {
-                NightPlannerScreen(SavedCameraSettings(), store, onBack = {}, onOpenCamera = { delivered = it })
-            }
-        }
-        compose.onNodeWithText("Моё местоположение").assertIsDisplayed()
-        compose.onNodeWithText("Широта от −90 до 90").assertDoesNotExist()
-        compose.onNodeWithText("Найти город").performTextReplacement("Sydney")
-        compose.waitUntil(25_000) { compose.onAllNodesWithText("Сидней").fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodesWithText("Сидней").onFirst().performClick()
-        compose.onNodeWithText("Сидней", substring = true).assertExists()
-        compose.runOnIdle { assertEquals("Australia/Sydney", store.savedPlace()?.zone?.id) }
-        compose.onNodeWithText("Галактика Андромеды").performClick()
-        compose.waitUntil(15_000) { compose.onAllNodesWithTag("planner-frames").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("planner-exposure").performScrollTo().performTextReplacement("0,5")
-        compose.onNodeWithTag("planner-frames").performScrollTo().performTextReplacement("0")
-        compose.onNodeWithTag("planner-open-camera").assertIsNotEnabled()
-        compose.onNodeWithTag("planner-frames").performTextReplacement("4")
-        compose.onNodeWithTag("planner-open-camera").performScrollTo().assertIsEnabled().performClick()
-        compose.runOnIdle { assertEquals(PlannedSeries(500_000_000L, 4, 0, 0), delivered) }
+    private fun openWith(place: PlannerPlace, granted: Boolean = false, permission: () -> Unit = {}, capture: () -> Unit = {}) {
+        store.select(place, false)
+        compose.setContent { AstroPhotoTheme { NightPlannerScreen(store, granted, permission, {}, capture) } }
     }
 
-    @Test fun savedCityOpensDirectlyAndManualEntryIsOptional() {
-        val store = PlannerPlaceStore(preferences)
-        store.select(plannerCities.first(), false)
-        compose.setContent { AstroPhotoTheme { NightPlannerScreen(SavedCameraSettings(), store, {}, {}) } }
+    @Test fun offlineCityAndPhoneClockNeedNoSeriesOrTimeInputs() {
+        openWith(plannerCities.first())
+        compose.onNodeWithText("Сменить место", substring = true).performClick()
+        compose.onNodeWithText("Найти город").performTextReplacement("Sydney")
+        compose.waitUntil(25_000) { compose.onAllNodesWithText("Сидней").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Сидней").performClick()
+        compose.onNodeWithText("Сидней  ·  Сменить место").assertExists()
+        assertEquals("Australia/Sydney", store.manualOverride()?.zone?.id)
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        val now = LocalTime.now()
+        val clockNode = compose.onNodeWithTag("planner-clock")
+        clockNode.assert(hasText(now.format(clock), substring = true) or hasText(now.minusMinutes(1).format(clock), substring = true))
+        compose.onNodeWithText("Параметры серии").assertDoesNotExist()
+        compose.onNodeWithText("Начало серии").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Время начала серии").assertDoesNotExist()
+        compose.onNodeWithText("Прогноз на 7 ночей").performScrollTo().performClick()
+        compose.onNodeWithText("Безлунные окна").assertExists()
+    }
+
+    @Test fun manualCoordinatesUseDeviceZoneAndRemainSelected() {
+        openWith(plannerCities.first())
         compose.onNodeWithText("Сменить место", substring = true).performClick()
         compose.onNodeWithText("Указать координаты вручную").performScrollTo().performClick()
         compose.onNodeWithText("Широта от −90 до 90").performTextReplacement("-33,87")
         compose.onNodeWithText("Долгота от −180 до 180").performTextReplacement("151.21")
-        compose.onNodeWithText("Часовой пояс").performTextReplacement("Australia/Sydney")
+        compose.onNodeWithText("Часовой пояс").assertDoesNotExist()
         compose.onNodeWithText("Выбрать точку").performClick()
         compose.onNodeWithText("Своя точка", substring = true).assertExists()
-        compose.runOnIdle {
-            assertEquals("Australia/Sydney", store.savedPlace()?.zone?.id)
-            store.select(plannerCities.first(), true)
-            assertEquals(mapOf("device" to true), preferences.all)
-        }
+        assertEquals(ZoneId.systemDefault(), store.manualOverride()?.zone)
+        assertEquals(-33.87, store.manualOverride()!!.latitude, .00001)
     }
 
-    @Test fun finderUsesCurrentSkyAndReturnsToTheChosenPlan() {
-        val store = PlannerPlaceStore(preferences)
-        val pole = customPlannerPlace("89.9", "0", "UTC")!!
-        store.select(pole, false)
-        compose.setContent { AstroPhotoTheme { NightPlannerScreen(SavedCameraSettings(), store, {}, {}) } }
-        val tomorrow = firstPlannerNight(java.time.Instant.now(), pole).plusDays(1)
-        val label = tomorrow.format(java.time.format.DateTimeFormatter.ofPattern("EEE, d.MM", java.util.Locale.forLanguageTag("ru")))
-        compose.onNodeWithText(label).performClick()
-        compose.onNodeWithText("Найти на небе").performClick()
+    @Test fun tappingTargetOpensFinderAndPermissionFallback() {
+        var requested = false
+        var camera = false
+        openWith(customPlannerPlace("89.9", "0", "UTC")!!, permission = { requested = true }, capture = { camera = true })
+        compose.onNodeWithText("Плеяды").performClick()
         compose.onNodeWithText("сейчас", substring = true).assertExists()
-        compose.onNodeWithTag("finder-direction").assertExists()
-        compose.onNodeWithTag("finder-open-camera").assertExists()
-        androidx.test.espresso.Espresso.pressBack()
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Ночь $label", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Ночь $label", substring = true).assertExists()
+        compose.onNodeWithTag("finder-feed").assertTextContains("без доступа", substring = true)
+        compose.onNodeWithTag("finder-preview").assertDoesNotExist()
+        compose.onNodeWithText("Включить камеру").performScrollTo().performClick()
+        compose.onNodeWithText("К съёмке").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(requested && camera) }
     }
 
-    @Test fun targetBelowHorizonHasNoMisleadingAimingPrompt() {
-        val store = PlannerPlaceStore(preferences)
-        store.select(customPlannerPlace("-89.9", "0", "UTC")!!, false)
-        compose.setContent { AstroPhotoTheme { NightPlannerScreen(SavedCameraSettings(), store, {}, {}) } }
-        compose.onNodeWithText("Найти на небе").performClick()
+    @Test fun belowHorizonDoesNotAcquireCamera() {
+        openWith(customPlannerPlace("-89.9", "0", "UTC")!!, granted = true)
+        compose.onNodeWithText("Плеяды").performClick()
         compose.onNodeWithText("Цель сейчас под горизонтом").assertExists()
-        compose.onNodeWithTag("finder-open-camera").assertDoesNotExist()
+        compose.onNodeWithTag("finder-preview").assertDoesNotExist()
+        compose.onNodeWithText("Выбрать другой объект").performClick()
+        compose.onNodeWithText("Сейчас на небе").assertExists()
+    }
+
+    @Test fun oldCityIsAvailableAsFallbackAndGpsNeverSavesCoordinates() {
+        preferences.edit().putBoolean("device", false).putString("name", "Москва").putString("latitude", "55.75")
+            .putString("longitude", "37.62").putString("zone", "Europe/Moscow").commit()
+        assertNull(store.manualOverride())
+        assertEquals("Москва", store.savedPlace()?.name)
+        store.notePermissionRequest()
+        store.select(plannerCities.first(), true)
+        assertNull(store.savedPlace())
+        assertNull(store.manualOverride())
+        assertEquals(setOf("asked", "manualOverride"), preferences.all.keys)
     }
 }

@@ -43,9 +43,11 @@ internal suspend fun Context.locatePlannerPlace(): PlannerPlace? {
         it == "fused" || it == LocationManager.NETWORK_PROVIDER || (fine && it == LocationManager.GPS_PROVIDER)
     }
     if (providers.isEmpty()) return null
-    val cached = providers.mapNotNull { provider ->
+    val recent = providers.mapNotNull { provider ->
         try { manager.getLastKnownLocation(provider) } catch (_: SecurityException) { null }
-    }.filter { it.usable() }.maxByOrNull { it.elapsedRealtimeNanos }
+    }.filter { it.usable() }
+    val cached = recent.firstOrNull { fine && it.provider == LocationManager.GPS_PROVIDER }
+        ?: recent.maxByOrNull { it.elapsedRealtimeNanos }
     val fix = cached ?: withTimeoutOrNull(20_000L) {
         suspendCancellableCoroutine { continuation ->
             val listener = object : LocationListener {

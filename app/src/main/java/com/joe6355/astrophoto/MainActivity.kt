@@ -140,13 +140,9 @@ private fun AstroPhotoApp(
     }
     val navigation = remember { AppNavigationController() }
     val plannerState = rememberSaveableStateHolder()
-    var plannedSeries by remember { mutableStateOf<PlannedSeries?>(null) }
     // This screen leaves composition while a session is open; its scroll position must not.
     val sessionsListState = rememberLazyListState()
     val currentScreen by navigation.currentScreen
-    LaunchedEffect(currentScreen) {
-        if (currentScreen != AppScreen.Camera) plannedSeries = null
-    }
     var showExitDialog by navigation.showExitDialog
     var helpReturnScreen by remember { mutableStateOf(AppScreen.Diagnostics) }
     var helpInitialTopic by remember { mutableStateOf<HelpTopic?>(null) }
@@ -334,15 +330,15 @@ private fun AstroPhotoApp(
                     onBack = { navigateBack() }
                 )
                 AppScreen.NightPlanner -> plannerState.SaveableStateProvider("night-planner") {
-                    val savedCameraSettings = remember { appSettingsStore.load() }
-                    NightPlannerScreen(savedCameraSettings, remember(context) { PlannerPlaceStore(context) }, onBack = { navigateBack() }, onOpenCamera = {
-                        plannedSeries = it
-                        navigateTo(AppScreen.Camera)
-                    })
+                    NightPlannerScreen(
+                        store = remember(context) { PlannerPlaceStore(context) },
+                        cameraPermission = cameraPermissionGranted,
+                        requestCamera = ::requestCameraPermission,
+                        onBack = { navigateBack() },
+                        onOpenCamera = { navigateTo(AppScreen.Camera) }
+                    )
                 }
                 AppScreen.Camera -> CameraScreen(
-                    plannedSeries = plannedSeries,
-                    onPlanHandled = { plannedSeries = null },
                     onBackToDiagnostics = { navigateBack() },
                     onNavigationAvailabilityChanged = { cameraNavigationEnabled = it },
                     onOpenSessions = { navigation.navigateTopLevel(AppScreen.Sessions) },

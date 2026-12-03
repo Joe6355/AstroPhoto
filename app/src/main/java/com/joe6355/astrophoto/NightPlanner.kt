@@ -196,19 +196,3 @@ internal fun calculatePlannerNight(date: LocalDate, place: PlannerPlace, target:
     return PlannerNight(date, span, darkness, moonless, above,
         moonless.flatMap { night -> above.mapNotNull(night::intersection) })
 }
-
-internal data class PlannedSeries(val exposureNs: Long, val frames: Int, val pause: Int, val timer: Int) {
-    val durationMillis get() = estimatedSeriesDurationMillis(exposureNs, frames, pause, timer)
-
-    fun fits(start: Instant, windows: List<NightInterval>): Boolean =
-        windows.any { start in it && durationMillis <= Duration.between(start, it.end).toMillis() }
-}
-
-internal fun parsePlannedSeries(exposure: String, frames: String, pause: Int, timer: Int): PlannedSeries? {
-    val seconds = exposure.trim().replace(',', '.')
-    if (seconds.length > 20 || seconds.any { !it.isDigit() && it != '.' }) return null
-    val ns = runCatching { seconds.toBigDecimal().movePointRight(9).longValueExact() }.getOrNull() ?: return null
-    val count = frames.toIntOrNull()?.takeIf { it in 1..500 } ?: return null
-    return if (ns > 0 && pause in SERIES_DELAYS_SECONDS && timer in START_TIMER_SECONDS)
-        PlannedSeries(ns, count, pause, timer) else null
-}

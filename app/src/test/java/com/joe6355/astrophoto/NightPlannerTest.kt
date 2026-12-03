@@ -73,34 +73,4 @@ class NightPlannerTest {
         assertNotNull(customPlannerPlace("-31,5", "-63,4", "-03:00"))
     }
 
-    @Test fun seriesFitsOnlyTheRemainingPartOfOneContinuousWindow() {
-        val plan = parsePlannedSeries("0,5", "10", 2, 5)!!
-        assertEquals(28_000L, plan.durationMillis)
-        val start = Instant.EPOCH
-        val windows = listOf(NightInterval(start, start.plusSeconds(35)), NightInterval(start.plusSeconds(40), start.plusSeconds(60)))
-        assertTrue(plan.fits(start.plusSeconds(7), windows))
-        assertFalse(plan.fits(start.plusMillis(7_001), windows))
-        assertFalse(plan.fits(start.plusSeconds(35), windows))
-        assertFalse(plan.fits(start.minusSeconds(1), windows))
-        for (input in listOf("", "0", "-1", "1e80", "NaN", "0.0000000001")) {
-            assertNull(parsePlannedSeries(input, "1", 0, 0))
-        }
-        assertNull(parsePlannedSeries("1", "501", 0, 0))
-    }
-
-    @Test fun cameraAdaptsOnlyTheSeriesAndReportsItsActualDuration() {
-        val settings = SavedCameraSettings(iso = 1600, focusDistance = 1.5f, focusMode = CameraFocusMode.MF.name)
-        val controls = CameraControlsState(settings)
-        val camera = ManualCameraCapabilities("test", 1L..1_000_000_000L, 50..3200, 10f, true, true, true, true)
-        val plan = PlannedSeries(4_000_000_000L, 4, 1, 3)
-        val message = controls.applyPlannedSeries(plan, camera)
-        assertEquals(1_000_000_000L, controls.exposureTimeNs.longValue)
-        assertEquals(4, controls.seriesFrameCount.intValue)
-        assertEquals(1, controls.seriesDelaySeconds.intValue)
-        assertEquals(3, controls.startTimerSeconds.intValue)
-        assertEquals(1600, controls.iso.intValue)
-        assertEquals(CameraFocusMode.MF, controls.focusMode.value)
-        assertTrue(message.contains(formatSeriesDuration(10_000L)))
-        assertTrue(controls.applyPlannedSeries(plan, camera.copy(supportsManualSensor = false)).contains("автоматически"))
-    }
 }
