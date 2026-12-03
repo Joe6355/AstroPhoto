@@ -14,8 +14,18 @@ internal class PlannerPlaceStore(private val prefs: SharedPreferences) {
 
     // Before 0.10.2 all users had to pick a place. Keep that place available in the picker.
     fun manualOverride() = if (prefs.getBoolean("manualOverride", false)) savedPlace() else null
-    val requestedPermission get() = prefs.getBoolean("asked", false)
-    fun notePermissionRequest() = prefs.edit { putBoolean("asked", true) }
+    val permissionDenied: Boolean get() {
+        if (prefs.contains("permissionDenied")) return prefs.getBoolean("permissionDenied", false)
+        // Older builds only recorded the request. A selected device location proves it was granted.
+        val usedDevice = if (prefs.contains("manualOverride")) !prefs.getBoolean("manualOverride", true)
+            else prefs.getBoolean("device", false)
+        return prefs.getBoolean("asked", false) && !usedDevice
+    }
+
+    fun recordPermission(granted: Boolean) = prefs.edit {
+        remove("asked")
+        if (granted) remove("permissionDenied") else putBoolean("permissionDenied", true)
+    }
 
     fun savedPlace(): PlannerPlace? {
         val name = prefs.getString("name", null) ?: return null
@@ -27,6 +37,8 @@ internal class PlannerPlaceStore(private val prefs: SharedPreferences) {
         remove("device")
         putBoolean("manualOverride", !fromDevice)
         if (fromDevice) {
+            remove("asked")
+            remove("permissionDenied")
             remove("name")
             remove("latitude")
             remove("longitude")

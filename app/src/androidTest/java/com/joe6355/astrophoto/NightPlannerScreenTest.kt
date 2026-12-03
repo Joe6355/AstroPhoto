@@ -88,10 +88,19 @@ class NightPlannerScreenTest {
             .putString("longitude", "37.62").putString("zone", "Europe/Moscow").commit()
         assertNull(store.manualOverride())
         assertEquals("Москва", store.savedPlace()?.name)
-        store.notePermissionRequest()
+        store.recordPermission(granted = true)
         store.select(plannerCities.first(), true)
         assertNull(store.savedPlace())
         assertNull(store.manualOverride())
-        assertEquals(setOf("asked", "manualOverride"), preferences.all.keys)
+        assertEquals(setOf("manualOverride"), preferences.all.keys)
+    }
+
+    @Test fun expiredOneTimeGrantCanPromptAgainAndExplicitDenialIsRemembered() {
+        preferences.edit().putBoolean("asked", true).putBoolean("manualOverride", false).commit()
+        assertFalse(store.permissionDenied)
+        store.recordPermission(granted = false)
+        assertTrue(store.permissionDenied)
+        store.recordPermission(granted = true)
+        assertFalse(store.permissionDenied)
     }
 }

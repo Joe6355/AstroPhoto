@@ -31,6 +31,7 @@ internal fun PlannerPlacePicker(current: PlannerPlace?, autoStart: Boolean, stor
     var query by rememberSaveable { mutableStateOf("") }
     var manual by rememberSaveable { mutableStateOf(false) }
     var locating by rememberSaveable { mutableStateOf(autoStart && context.hasPlannerLocationPermission()) }
+    var requesting by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     val select by rememberUpdatedState(onSelect)
     var finished by remember { mutableStateOf(false) }
@@ -41,7 +42,9 @@ internal fun PlannerPlacePicker(current: PlannerPlace?, autoStart: Boolean, stor
         select(place, device)
     }
     fun permissionResult() {
+        requesting = false
         locating = context.hasPlannerLocationPermission()
+        store.recordPermission(granted = locating)
         if (!locating) message = "Доступ к местоположению выключен. Можно найти город по названию."
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissionResult() }
@@ -50,17 +53,18 @@ internal fun PlannerPlacePicker(current: PlannerPlace?, autoStart: Boolean, stor
         message = null
         when {
             context.hasPlannerLocationPermission() -> locating = true
-            store.requestedPermission && context.findComponentActivity()
+            requesting -> return
+            store.permissionDenied && context.findComponentActivity()
                 ?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) == false ->
                 settings.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
             else -> {
-                store.notePermissionRequest()
+                requesting = true
                 permission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
             }
         }
     }
     LaunchedEffect(Unit) {
-        if (autoStart && !context.hasPlannerLocationPermission() && !store.requestedPermission) requestPlace()
+        if (autoStart && !context.hasPlannerLocationPermission() && !store.permissionDenied) requestPlace()
     }
     LaunchedEffect(locating) {
         if (locating) {
