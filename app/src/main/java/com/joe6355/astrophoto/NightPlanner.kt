@@ -6,12 +6,14 @@ import io.github.cosinekitty.astronomy.Direction
 import io.github.cosinekitty.astronomy.EquatorEpoch
 import io.github.cosinekitty.astronomy.Observer
 import io.github.cosinekitty.astronomy.Refraction
+import io.github.cosinekitty.astronomy.Spherical
 import io.github.cosinekitty.astronomy.Time
-import io.github.cosinekitty.astronomy.defineStar
 import io.github.cosinekitty.astronomy.equator
 import io.github.cosinekitty.astronomy.horizon
+import io.github.cosinekitty.astronomy.rotationEqjEqd
 import io.github.cosinekitty.astronomy.searchAltitude
 import io.github.cosinekitty.astronomy.searchRiseSet
+import io.github.cosinekitty.astronomy.siderealTime
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -19,6 +21,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.math.asin
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 internal data class PlannerPlace(val name: String, val latitude: Double, val longitude: Double, val zone: ZoneId) {
     val observer get() = Observer(latitude, longitude, 0.0)
@@ -40,15 +43,14 @@ internal fun customPlannerPlace(latitude: String, longitude: String, zoneName: S
     return PlannerPlace("Своя точка", lat, lon, zone)
 }
 
-// SIMBAD ICRS/J2000 catalogue centres. A distant fixed direction is sufficient for extended objects.
-internal enum class PlannerTarget(val label: String, val body: Body, raHours: Double, decDegrees: Double) {
-    PLEIADES("Плеяды", Body.Star1, 3 + 46 / 60.0 + 24.2 / 3600.0, 24 + 6 / 60.0 + 50 / 3600.0),
-    ORION("Туманность Ориона", Body.Star2, 5 + 35 / 60.0 + 16.8 / 3600.0, -(5 + 23 / 60.0 + 15 / 3600.0)),
-    ANDROMEDA("Галактика Андромеды", Body.Star3, 42 / 60.0 + 44.330 / 3600.0, 41 + 16 / 60.0 + 7.5 / 3600.0);
+// Fixed SIMBAD ICRS/J2000 directions for the centres of extended objects.
+internal enum class PlannerTarget(val label: String, raHours: Double, decDegrees: Double) {
+    PLEIADES("Плеяды", 3 + 46 / 60.0 + 24.2 / 3600.0, 24 + 6 / 60.0 + 50 / 3600.0),
+    ORION("Туманность Ориона", 5 + 35 / 60.0 + 16.8 / 3600.0, -(5 + 23 / 60.0 + 15 / 3600.0)),
+    ANDROMEDA("Галактика Андромеды", 42 / 60.0 + 44.330 / 3600.0, 41 + 16 / 60.0 + 7.5 / 3600.0);
 
-    init {
-        defineStar(body, raHours, decDegrees, 1_000_000.0)
-    }
+    private val direction = Spherical(decDegrees, 15 * raHours, 1.0)
+    fun equatorialAt(time: Time) = rotationEqjEqd(time).rotate(direction.toVector(time)).toEquatorial()
 }
 
 internal data class NightInterval(val start: Instant, val end: Instant) {
@@ -86,8 +88,11 @@ private fun position(body: Body, observer: Observer, instant: Instant): io.githu
     return horizon(time, observer, coordinates.ra, coordinates.dec, Refraction.None)
 }
 
-internal fun targetPosition(target: PlannerTarget, place: PlannerPlace, instant: Instant) =
-    position(target.body, place.observer, instant)
+internal fun targetPosition(target: PlannerTarget, place: PlannerPlace, instant: Instant): io.github.cosinekitty.astronomy.Topocentric {
+    val time = instant.astroTime
+    val coordinates = target.equatorialAt(time)
+    return horizon(time, place.observer, coordinates.ra, coordinates.dec, Refraction.None)
+}
 
 internal fun compassDirection(azimuth: Double) =
     listOf("С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ")[(azimuth / 45.0).roundToInt().mod(8)]
@@ -131,6 +136,45 @@ private fun intervalsWithin(
     }
 }
 
+private fun targetIntervals(span: NightInterval, place: PlannerPlace, target: PlannerTarget): List<NightInterval> {
+    // Culminations bracket monotonic arcs of altitude. Refine each horizon crossing using the
+    // catalogue direction at the actual instant, including precession and nutation.
+    val halfSiderealDayMillis = 43_082_045L
+    val time = span.start.astroTime
+    val hourAngle = siderealTime(time) + place.longitude / 15 - target.equatorialAt(time).ra
+    val untilTransit = (-hourAngle).mod(12.0) / 12 * halfSiderealDayMillis
+    val boundaries = mutableListOf<Instant>()
+    var transit = span.start.plusMillis(untilTransit.roundToLong())
+    while (transit < span.end) {
+        if (transit > span.start) boundaries += transit
+        transit = transit.plusMillis(halfSiderealDayMillis)
+    }
+    boundaries += span.end
+    fun isAbove(at: Instant) = targetPosition(target, place, at).altitude >= 0.0
+    return buildList {
+        var previous = span.start
+        var rise = span.start.takeIf(::isAbove)
+        for (boundary in boundaries) {
+            val wasAbove = rise != null
+            if (isAbove(boundary) != wasAbove) {
+                var low = previous.toEpochMilli()
+                var high = boundary.toEpochMilli()
+                while (high - low > 250) {
+                    val mid = low + (high - low) / 2
+                    if (isAbove(Instant.ofEpochMilli(mid)) == wasAbove) low = mid else high = mid
+                }
+                val crossing = Instant.ofEpochMilli(high)
+                if (rise == null) rise = crossing else {
+                    add(NightInterval(rise, crossing))
+                    rise = null
+                }
+            }
+            previous = boundary
+        }
+        rise?.takeIf { it < span.end }?.let { add(NightInterval(it, span.end)) }
+    }
+}
+
 internal fun calculatePlannerNight(date: LocalDate, place: PlannerPlace, target: PlannerTarget): PlannerNight {
     val span = NightInterval(date.atTime(LocalTime.NOON).atZone(place.zone).toInstant(),
         date.plusDays(1).atTime(LocalTime.NOON).atZone(place.zone).toInstant())
@@ -145,9 +189,7 @@ internal fun calculatePlannerNight(date: LocalDate, place: PlannerPlace, target:
         val radius = Math.toDegrees(asin(1_738.1 / (149_597_870.7 * moon.dist)))
         horizon(middle.astroTime, observer, moon.ra, moon.dec, Refraction.None).altitude < -34.0 / 60 - radius
     }) { direction, time, days -> searchRiseSet(Body.Moon, observer, direction, time, days) }
-    val above = intervalsWithin(span, Direction.Rise, { position(target.body, observer, middle).altitude >= 0.0 }) {
-            direction, time, days -> searchAltitude(target.body, observer, direction, time, days, 0.0)
-    }
+    val above = targetIntervals(span, place, target)
     val moonless = darkness.flatMap { night -> moonDown.mapNotNull(night::intersection) }
     return PlannerNight(date, span, darkness, moonless, above,
         moonless.flatMap { night -> above.mapNotNull(night::intersection) })

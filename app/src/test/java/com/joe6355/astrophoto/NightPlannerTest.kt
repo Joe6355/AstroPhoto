@@ -61,6 +61,11 @@ class NightPlannerTest {
             val night = calculatePlannerNight(LocalDate.parse(date), berlin, PlannerTarget.ORION)
             assertEquals(length, Duration.between(night.span.start, night.span.end).toHours())
             assertEquals(12, night.span.end.atZone(berlin.zone).hour)
+            for (minute in 0L until length * 60 step 20L) {
+                val at = night.span.start.plusSeconds(minute * 60)
+                val altitude = targetPosition(PlannerTarget.ORION, berlin, at).altitude
+                if (abs(altitude) > 0.01) assertEquals(altitude > 0, night.aboveHorizon.any { at in it })
+            }
         }
         assertNull(customPlannerPlace("NaN", "1", "UTC"))
         assertNull(customPlannerPlace("0", "181", "UTC"))

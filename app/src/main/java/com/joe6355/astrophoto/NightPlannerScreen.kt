@@ -74,17 +74,24 @@ internal fun NightPlannerScreen(settings: SavedCameraSettings, onBack: () -> Uni
             }
             AstroSegmentedControl(PlannerTarget.entries, target, { it.label }, { target = it })
             key(place, target, firstDate) {
-                val week by produceState<List<PlannerNight>?>(initialValue = null) {
+                val week by produceState<List<PlannerNight?>?>(initialValue = null) {
                     value = withContext(Dispatchers.Default) {
                         (0L until 7L).map { offset ->
                             ensureActive()
-                            calculatePlannerNight(firstDate.plusDays(offset), place, target)
+                            try {
+                                calculatePlannerNight(firstDate.plusDays(offset), place, target)
+                            } catch (error: io.github.cosinekitty.astronomy.InternalError) {
+                                android.util.Log.w("NightPlanner", "Could not calculate a night", error)
+                                null
+                            }
                         }
                     }
                 }
                 val night = week?.get(selectedNight)
-                if (night == null) {
+                if (week == null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else if (night == null) {
+                    Text("Расчёт этой ночи недоступен. Выберите другую ночь или место съёмки.")
                 } else {
                     val minutes = Duration.between(night.span.start, night.span.end).toMinutes().toInt()
                     val initialMinute = remember(night) { initialPlannerMinute(night, now) }
