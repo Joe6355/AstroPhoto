@@ -47,6 +47,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -138,9 +139,14 @@ private fun AstroPhotoApp(
         mutableStateOf(!appSettingsStore.isOnboardingSeen())
     }
     val navigation = remember { AppNavigationController() }
+    val plannerState = rememberSaveableStateHolder()
+    var plannedSeries by remember { mutableStateOf<PlannedSeries?>(null) }
     // This screen leaves composition while a session is open; its scroll position must not.
     val sessionsListState = rememberLazyListState()
     val currentScreen by navigation.currentScreen
+    LaunchedEffect(currentScreen) {
+        if (currentScreen != AppScreen.Camera) plannedSeries = null
+    }
     var showExitDialog by navigation.showExitDialog
     var helpReturnScreen by remember { mutableStateOf(AppScreen.Diagnostics) }
     var helpInitialTopic by remember { mutableStateOf<HelpTopic?>(null) }
@@ -301,11 +307,12 @@ private fun AstroPhotoApp(
             currentScreen == AppScreen.Settings ||
             currentScreen == AppScreen.Help ||
             currentScreen == AppScreen.Privacy ||
-            currentScreen == AppScreen.SelfCheck
+            currentScreen == AppScreen.SelfCheck || currentScreen == AppScreen.NightPlanner
         if (cameraPermissionGranted || screenAvailableWithoutCamera) {
             when (currentScreen) {
                 AppScreen.Diagnostics -> AstroHomeScreen(
                     onOpenCamera = { navigateTo(AppScreen.Camera) },
+                    onOpenPlanner = { navigateTo(AppScreen.NightPlanner) },
                     onOpenSessions = { navigateTo(AppScreen.Sessions) },
                     onOpenSettings = {
                         appSettings = appSettingsStore.load()
@@ -326,7 +333,16 @@ private fun AstroPhotoApp(
                 AppScreen.DiagnosticsDetails -> CameraDiagnosticsScreen(
                     onBack = { navigateBack() }
                 )
+                AppScreen.NightPlanner -> plannerState.SaveableStateProvider("night-planner") {
+                    val savedCameraSettings = remember { appSettingsStore.load() }
+                    NightPlannerScreen(savedCameraSettings, onBack = { navigateBack() }, onOpenCamera = {
+                        plannedSeries = it
+                        navigateTo(AppScreen.Camera)
+                    })
+                }
                 AppScreen.Camera -> CameraScreen(
+                    plannedSeries = plannedSeries,
+                    onPlanHandled = { plannedSeries = null },
                     onBackToDiagnostics = { navigateBack() },
                     onNavigationAvailabilityChanged = { cameraNavigationEnabled = it },
                     onOpenSessions = { navigation.navigateTopLevel(AppScreen.Sessions) },

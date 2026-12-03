@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.joe6355.astrophoto.ui.AstroPrimaryButton
+import com.joe6355.astrophoto.ui.AstroSecondaryButton
 import com.joe6355.astrophoto.ui.AstroTestTags
 import com.joe6355.astrophoto.ui.AstroTextButton
 import com.joe6355.astrophoto.ui.OrbitArtwork
@@ -53,7 +54,8 @@ fun AstroHomeScreen(
     modifier: Modifier = Modifier,
     recentSession: SessionSummary? = null,
     onOpenRecentSession: () -> Unit = onOpenSessions,
-    nativeAdContent: (@Composable () -> Unit)? = null
+    nativeAdContent: (@Composable () -> Unit)? = null,
+    onOpenPlanner: (() -> Unit)? = null
 ) {
     var sceneIndex by rememberSaveable { mutableIntStateOf(OrbitScene.METEORS.ordinal) }
     val scene = OrbitScene.entries[sceneIndex]
@@ -109,6 +111,9 @@ fun AstroHomeScreen(
                 Column {
                     AstroPrimaryButton("Начать съёмку", onOpenCamera,
                         Modifier.fillMaxWidth().testTag(AstroTestTags.HomePrimaryAction))
+                    onOpenPlanner?.let {
+                        AstroSecondaryButton("План съёмки", it, Modifier.fillMaxWidth().padding(top = 6.dp))
+                    }
                     FlowRow(Modifier.fillMaxWidth().testTag(AstroTestTags.HomeSecondaryNavigation),
                         horizontalArrangement = Arrangement.SpaceEvenly) {
                         AstroTextButton("Настройки", onOpenSettings)

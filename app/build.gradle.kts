@@ -47,8 +47,8 @@ android {
             .getOrElse("com.joe6355.astrophoto")
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.9.0-beta.9"
+        versionCode = 11
+        versionName = "0.10.0"
 
         buildConfigField("String", "YAN_NATIVE_UNIT_ID", "\"R-M-20351551-1\"")
         buildConfigField("String", "YAN_APP_OPEN_UNIT_ID", "\"R-M-20351551-2\"")
@@ -100,6 +100,7 @@ androidComponents.onVariants { variant ->
 }
 
 dependencies {
+    implementation(libs.astronomy)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
