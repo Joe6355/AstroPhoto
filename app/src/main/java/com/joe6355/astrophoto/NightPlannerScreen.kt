@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 private val plannerLocale = Locale.forLanguageTag("ru")
 private val dayLabel = DateTimeFormatter.ofPattern("EEE, d.MM", plannerLocale)
 private val clockLabel = DateTimeFormatter.ofPattern("HH:mm", plannerLocale)
+private val nextDayClockLabel = DateTimeFormatter.ofPattern("HH:mm (d.MM)", plannerLocale)
 private val startLabel = DateTimeFormatter.ofPattern("d MMM, HH:mm (XXX)", plannerLocale)
 private val placeSaver = listSaver<PlannerPlace, Any>(
     save = { listOf(it.name, it.latitude, it.longitude, it.zone.id) },
@@ -112,7 +113,10 @@ internal fun NightPlannerScreen(settings: SavedCameraSettings, onBack: () -> Uni
                             valueRange = 0f..(minutes - 1).toFloat())
                         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             AstroTextButton("−1 мин", { minute-- }, enabled = minute > 0)
-                            AstroTextButton("К окну", { minute = initialPlannerMinute(night, now) }, enabled = night.windows.isNotEmpty())
+                            AstroTextButton("К окну", {
+                                val window = night.windows.firstOrNull { it.start > start } ?: night.windows.first()
+                                minute = minuteAtOrAfter(night, window.start)
+                            }, enabled = night.windows.isNotEmpty())
                             AstroTextButton("+1 мин", { minute++ }, enabled = minute < minutes - 1)
                         }
                     }
@@ -155,13 +159,17 @@ internal fun NightPlannerScreen(settings: SavedCameraSettings, onBack: () -> Uni
 }
 
 private fun initialPlannerMinute(night: PlannerNight, now: Instant): Int {
-    val window = night.windows.firstOrNull { it.end > now } ?: night.windows.firstOrNull()
+    val window = night.windows.firstOrNull { it.end > now }
     val preferred = when {
         window == null -> now.takeIf { it in night.span } ?: night.span.start.plusSeconds(12 * 3600)
         now in window -> now
         else -> window.start
     }
-    val millis = Duration.between(night.span.start, preferred).toMillis()
+    return minuteAtOrAfter(night, preferred)
+}
+
+private fun minuteAtOrAfter(night: PlannerNight, time: Instant): Int {
+    val millis = Duration.between(night.span.start, time).toMillis()
     val last = Duration.between(night.span.start, night.span.end).toMinutes().toInt() - 1
     return ((millis + 59_999) / 60_000).toInt().coerceIn(0, last)
 }
@@ -187,7 +195,8 @@ private fun PlannerBand(
     Text(intervals.joinToString("  ·  ") { interval ->
         fun clock(t: Instant): String {
             val local = t.plusSeconds(30).atZone(zone)
-            val time = local.format(clockLabel)
+            val time = if (local.toLocalDate() == span.start.atZone(zone).toLocalDate()) local.format(clockLabel)
+                else local.format(nextDayClockLabel)
             return if (zone.rules.getValidOffsets(local.toLocalDateTime()).size > 1) "$time (${local.offset})" else time
         }
         "${clock(interval.start)} – ${clock(interval.end)}"

@@ -28,6 +28,20 @@ class NightPlannerTest {
         assertEquals(december.plusDays(1), firstPlannerNight(Instant.parse("2026-12-04T04:30:00Z"), yekaterinburg))
     }
 
+    @Test fun allCatalogueDirectionsMatchIndependentAirlessAltAzReference() {
+        // Astropy 8.0.3, ICRS to AltAz, height 0 m and pressure 0 hPa.
+        val instant = Instant.parse("2026-12-03T18:00:00Z")
+        for ((target, azimuth, altitude) in listOf(
+            Triple(PlannerTarget.PLEIADES, 157.1411, 55.8536),
+            Triple(PlannerTarget.ORION, 136.1814, 19.4388),
+            Triple(PlannerTarget.ANDROMEDA, 246.9341, 64.3195)
+        )) {
+            val actual = targetPosition(target, yekaterinburg, instant)
+            assertEquals(target.name, azimuth, actual.azimuth, 0.05)
+            assertEquals(target.name, altitude, actual.altitude, 0.05)
+        }
+    }
+
     @Test fun whiteNightsAndCircumpolarTargetsHaveExplicitOutcomes() {
         val summer = calculatePlannerNight(LocalDate.of(2026, 6, 21), plannerCities.first { it.name == "Санкт-Петербург" }, PlannerTarget.ORION)
         assertTrue(summer.darkness.isEmpty())

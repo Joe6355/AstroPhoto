@@ -74,7 +74,7 @@ internal class CameraControlsState(private val savedSettings: SavedCameraSetting
         val duration = formatSeriesDuration(plan.copy(exposureNs = actual).durationMillis)
         val adjustment = if (actual == plan.exposureNs) "" else
             "Объектив ограничил выдержку с ${formatExposure(plan.exposureNs)} до ${formatExposure(actual)}. "
-        return "$adjustment${plan.frames} кадров × ${formatExposure(actual)}. Длительность ≈ $duration."
+        return "${adjustment}Кадров в серии — ${plan.frames}, выдержка — ${formatExposure(actual)}. Длительность ≈ $duration."
     }
 
     fun applyPreset(preset: CameraPreset) {
