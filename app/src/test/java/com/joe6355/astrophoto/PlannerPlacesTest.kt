@@ -6,7 +6,7 @@ import java.io.File
 
 class PlannerPlacesTest {
     @Test fun bundledCatalogueFindsCitiesByRussianOrLatinNameAndSuppliesTheirZone() {
-        val index = readPlannerCities(File("src/main/assets/planner-cities.tsv.gz").inputStream())
+        val index = readPlannerCities(File("src/main/assets/planner-cities.gzip").inputStream())
         for ((query, expectedName, timeZone) in listOf(
             Triple(" сысер ", "Сысерть", "Asia/Yekaterinburg"),
             Triple("королев", "Королёв", "Europe/Moscow"),

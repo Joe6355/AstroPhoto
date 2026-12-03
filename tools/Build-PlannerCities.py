@@ -31,7 +31,7 @@ for r in rows('alternateNamesV2.zip', 'alternateNamesV2.txt'):
         if r[1] not in russian or priority > russian[r[1]][0]:
             russian[r[1]] = (priority, r[3])
 
-output = assets / 'planner-cities.tsv.gz'
+output = assets / 'planner-cities.gzip'  # AAPT transparently expands files ending in .gz.
 with output.open('wb') as raw, gzip.GzipFile(filename='', fileobj=raw, mode='wb', mtime=0) as packed:
     for r in sorted(cities.values(), key=lambda row: (-int(row[14] or 0), int(row[0]))):
         name = russian.get(r[0], (None, r[1]))[1]

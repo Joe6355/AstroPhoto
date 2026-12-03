@@ -70,7 +70,7 @@ internal fun PlannerPlacePicker(current: PlannerPlace?, resumeDevice: Boolean, o
             }
         } else {
             val catalogue by produceState<List<PlannerCity>?>(initialValue = null) {
-                value = withContext(Dispatchers.IO) { readPlannerCities(context.assets.open("planner-cities.tsv.gz")) }
+                value = withContext(Dispatchers.IO) { readPlannerCities(context.assets.open("planner-cities.gzip")) }
             }
             key(query, catalogue) {
                 val matches by produceState<List<PlannerCity>?>(initialValue = null) {
