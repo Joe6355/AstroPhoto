@@ -1,0 +1,7 @@
+Offline city names, coordinates, administrative areas and time zones are derived
+from GeoNames (https://www.geonames.org/), licensed under Creative Commons
+Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/).
+
+The 2026-12-03 source export is available at https://download.geonames.org/export/dump/.
+AstroPhoto selected populated places, combined Russian names and regional labels,
+rounded coordinates, and compressed the result for offline search.

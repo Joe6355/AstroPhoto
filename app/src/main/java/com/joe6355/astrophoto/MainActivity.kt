@@ -335,7 +335,7 @@ private fun AstroPhotoApp(
                 )
                 AppScreen.NightPlanner -> plannerState.SaveableStateProvider("night-planner") {
                     val savedCameraSettings = remember { appSettingsStore.load() }
-                    NightPlannerScreen(savedCameraSettings, onBack = { navigateBack() }, onOpenCamera = {
+                    NightPlannerScreen(savedCameraSettings, remember(context) { PlannerPlaceStore(context) }, onBack = { navigateBack() }, onOpenCamera = {
                         plannedSeries = it
                         navigateTo(AppScreen.Camera)
                     })

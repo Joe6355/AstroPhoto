@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.joe6355.astrophoto.ui.*
 import java.math.BigDecimal
 import java.time.Duration
@@ -37,21 +39,36 @@ private val dayLabel = DateTimeFormatter.ofPattern("EEE, d.MM", plannerLocale)
 private val clockLabel = DateTimeFormatter.ofPattern("HH:mm", plannerLocale)
 private val nextDayClockLabel = DateTimeFormatter.ofPattern("HH:mm (d.MM)", plannerLocale)
 private val startLabel = DateTimeFormatter.ofPattern("d MMM, HH:mm (XXX)", plannerLocale)
-private val placeSaver = listSaver<PlannerPlace, Any>(
-    save = { listOf(it.name, it.latitude, it.longitude, it.zone.id) },
-    restore = { PlannerPlace(it[0] as String, it[1] as Double, it[2] as Double, ZoneId.of(it[3] as String)) }
+private val placeSaver = listSaver<PlannerPlace?, Any>(
+    save = { place -> place?.let { listOf(it.name, it.latitude, it.longitude, it.zone.id) }.orEmpty() },
+    restore = { if (it.size == 4) PlannerPlace(it[0] as String, it[1] as Double, it[2] as Double, ZoneId.of(it[3] as String)) else null }
 )
 
 @Composable
-internal fun NightPlannerScreen(settings: SavedCameraSettings, onBack: () -> Unit, onOpenCamera: (PlannedSeries) -> Unit) {
-    var place by rememberSaveable(stateSaver = placeSaver) { mutableStateOf(plannerCities.first()) }
+internal fun NightPlannerScreen(settings: SavedCameraSettings, store: PlannerPlaceStore, onBack: () -> Unit, onOpenCamera: (PlannedSeries) -> Unit) {
+    var selectedPlace by rememberSaveable(stateSaver = placeSaver) { mutableStateOf(store.savedPlace()) }
     var choosingPlace by rememberSaveable { mutableStateOf(false) }
+    var findingTarget by rememberSaveable { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf(PlannerTarget.PLEIADES) }
     var selectedNight by rememberSaveable { mutableIntStateOf(0) }
     var exposure by rememberSaveable { mutableStateOf(BigDecimal.valueOf(settings.exposureTimeNs, 9).stripTrailingZeros().toPlainString()) }
     var frames by rememberSaveable { mutableStateOf(settings.seriesFrameCount.toString()) }
     var pause by rememberSaveable { mutableIntStateOf(settings.seriesDelaySeconds) }
     var timer by rememberSaveable { mutableIntStateOf(settings.startTimerSeconds) }
+    fun choose(newPlace: PlannerPlace, device: Boolean) {
+        store.select(newPlace, device)
+        selectedPlace = newPlace
+        selectedNight = 0
+        choosingPlace = false
+    }
+    val place = selectedPlace
+    if (place == null) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            AstroTopBar("Где будете снимать?", onBack = onBack)
+            PlannerPlacePicker(null, store.prefersDevice, ::choose)
+        }
+        return
+    }
     val now by produceState(initialValue = Instant.now()) {
         while (true) {
             value = Instant.now()
@@ -65,7 +82,7 @@ internal fun NightPlannerScreen(settings: SavedCameraSettings, onBack: () -> Uni
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
             .testTag("planner-scroll").padding(horizontal = 18.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AstroSecondaryButton("${place.name}  ·  ${place.zone.id}", { choosingPlace = true }, Modifier.fillMaxWidth())
+            AstroSecondaryButton("${place.name}  ·  Сменить место", { choosingPlace = true }, Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(7) { index ->
                     FilterChip(selected = selectedNight == index, onClick = { selectedNight = index },
@@ -73,6 +90,7 @@ internal fun NightPlannerScreen(settings: SavedCameraSettings, onBack: () -> Uni
                 }
             }
             AstroSegmentedControl(PlannerTarget.entries, target, { it.label }, { target = it })
+            AstroPrimaryButton("Найти на небе", { findingTarget = true }, Modifier.fillMaxWidth())
             key(place, target, firstDate) {
                 val week by produceState<List<PlannerNight?>?>(initialValue = null) {
                     value = withContext(Dispatchers.Default) {
@@ -113,6 +131,7 @@ internal fun NightPlannerScreen(settings: SavedCameraSettings, onBack: () -> Uni
                         Text(start.atZone(place.zone).format(startLabel), style = MaterialTheme.typography.titleLarge)
                         val altitude = position.altitude.roundToInt()
                         val azimuth = position.azimuth.roundToInt().mod(360)
+                        if (position.altitude >= 0) Text(skyDirectionWords(position.azimuth, position.altitude))
                         Text("${target.label} · ${compassDirection(position.azimuth)} $azimuth° · высота $altitude°" +
                             if (position.altitude < 0) " (под горизонтом)" else "")
                         AstroSlider(minute.toFloat(), { minute = it.roundToInt() },
@@ -158,10 +177,19 @@ internal fun NightPlannerScreen(settings: SavedCameraSettings, onBack: () -> Uni
             Spacer(Modifier.height(6.dp))
         }
     }
-    if (choosingPlace) PlannerPlaceDialog(place, onDismiss = { choosingPlace = false }) {
-        place = it
-        selectedNight = 0
-        choosingPlace = false
+    if (findingTarget) Dialog(onDismissRequest = { findingTarget = false },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        SkyFinderScreen(place, target, onBack = { findingTarget = false }, onCamera = series?.let { plan ->
+            { findingTarget = false; onOpenCamera(plan) }
+        })
+    }
+    if (choosingPlace) Dialog(onDismissRequest = { choosingPlace = false }) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
+                AstroTopBar("Место съёмки", onBack = { choosingPlace = false })
+                PlannerPlacePicker(place, false, ::choose)
+            }
+        }
     }
 }
 
@@ -208,28 +236,4 @@ private fun PlannerBand(
         }
         "${clock(interval.start)} – ${clock(interval.end)}"
     }.ifEmpty { "Нет интервала" }, style = MaterialTheme.typography.bodySmall)
-}
-
-@Composable
-private fun PlannerPlaceDialog(place: PlannerPlace, onDismiss: () -> Unit, onSelect: (PlannerPlace) -> Unit) {
-    var lat by rememberSaveable { mutableStateOf(place.latitude.toString()) }
-    var lon by rememberSaveable { mutableStateOf(place.longitude.toString()) }
-    var zone by rememberSaveable { mutableStateOf(place.zone.id) }
-    val custom = customPlannerPlace(lat, lon, zone)
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Место съёмки") }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                plannerCities.forEach { city ->
-                    FilterChip(selected = place == city, onClick = { onSelect(city) }, label = { Text(city.name) })
-                }
-            }
-            Text("Свои координаты", style = MaterialTheme.typography.titleSmall)
-            OutlinedTextField(lat, { lat = it }, label = { Text("Широта от −90 до 90") }, singleLine = true)
-            OutlinedTextField(lon, { lon = it }, label = { Text("Долгота от −180 до 180") }, singleLine = true)
-            OutlinedTextField(zone, { zone = it }, label = { Text("Часовой пояс") },
-                supportingText = { Text("Например, Asia/Yekaterinburg или +05:00") }, singleLine = true)
-        }
-    }, confirmButton = {
-        TextButton(onClick = { custom?.let(onSelect) }, enabled = custom != null) { Text("Выбрать точку") }
-    }, dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } })
 }

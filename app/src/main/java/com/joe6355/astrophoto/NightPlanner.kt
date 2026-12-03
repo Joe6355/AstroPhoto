@@ -94,6 +94,8 @@ internal fun targetPosition(target: PlannerTarget, place: PlannerPlace, instant:
     return horizon(time, place.observer, coordinates.ra, coordinates.dec, Refraction.None)
 }
 
+internal fun sunAboveHorizon(place: PlannerPlace, instant: Instant) = position(Body.Sun, place.observer, instant).altitude > 0
+
 internal fun compassDirection(azimuth: Double) =
     listOf("С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ")[(azimuth / 45.0).roundToInt().mod(8)]
 
