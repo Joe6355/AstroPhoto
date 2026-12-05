@@ -335,13 +335,15 @@ private fun AstroPhotoApp(
                         cameraPermission = cameraPermissionGranted,
                         requestCamera = ::requestCameraPermission,
                         onBack = { navigateBack() },
-                        onOpenCamera = { navigateTo(AppScreen.Camera) }
+                        onOpenCamera = navigation::openGuidedCamera
                     )
                 }
                 AppScreen.Camera -> CameraScreen(
                     onBackToDiagnostics = { navigateBack() },
                     onNavigationAvailabilityChanged = { cameraNavigationEnabled = it },
                     onOpenSessions = { navigation.navigateTopLevel(AppScreen.Sessions) },
+                    skyGuide = navigation.cameraGuide,
+                    onDismissSkyGuide = navigation::dismissCameraGuide,
                     onOpenHelp = { topic ->
                         helpReturnScreen = AppScreen.Camera
                         helpInitialTopic = topic

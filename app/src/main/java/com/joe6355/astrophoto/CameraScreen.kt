@@ -40,6 +40,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -64,6 +65,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,11 +98,15 @@ internal fun CameraScreen(
     onBackToDiagnostics: () -> Unit,
     onOpenHelp: (HelpTopic) -> Unit,
     onNavigationAvailabilityChanged: (Boolean) -> Unit = {},
-    onOpenSessions: () -> Unit = {}
+    onOpenSessions: () -> Unit = {},
+    skyGuide: SkyGuide? = null,
+    onDismissSkyGuide: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val previewViewHolder = remember { arrayOfNulls<CameraPreviewView>(1) }
+    val openedWithGuide = remember { skyGuide != null }
+    val finderFrame = remember { mutableStateOf<FinderFrame?>(null) }
     val settingsStore = remember {
         CameraSettingsStore(context.applicationContext)
     }
@@ -144,7 +151,7 @@ internal fun CameraScreen(
     var startTimerSeconds by controls.startTimerSeconds
     var astroModeEnabled by controls.astroModeEnabled
     var panelAnchor by rememberCameraPanelAnchor(
-        if (savedSettings.panelExpanded) {
+        if (savedSettings.panelExpanded && !openedWithGuide) {
             CameraPanelAnchor.EXPANDED
         } else {
             CameraPanelAnchor.COLLAPSED
@@ -381,7 +388,7 @@ internal fun CameraScreen(
                 seriesDelaySeconds = seriesDelaySeconds,
                 startTimerSeconds = startTimerSeconds,
                 astroModeEnabled = astroModeEnabled,
-                panelExpanded = panelAnchor != CameraPanelAnchor.COLLAPSED,
+                panelExpanded = if (openedWithGuide) savedSettings.panelExpanded else panelAnchor != CameraPanelAnchor.COLLAPSED,
                 vibrationAfterSeries = vibrationAfterSeries,
                 soundAfterSeries = soundAfterSeries,
                 histogramEnabled = histogramEnabled,
@@ -1043,9 +1050,12 @@ internal fun CameraScreen(
                     onManualCaptureResult = { result ->
                         lastManualCaptureResult = result
                     }
-                ).also { previewViewHolder[0] = it }
+                ).apply {
+                    if (openedWithGuide) configureFinder(previewOnly = false) { finderFrame.value = it }
+                }.also { previewViewHolder[0] = it }
             },
             update = { preview ->
+                if (skyGuide == null) preview.stopReportingFinderFrames()
                 preview.updateManualParameters(
                     exposureTimeNs = exposureTimeNs,
                     iso = iso,
@@ -1057,8 +1067,11 @@ internal fun CameraScreen(
                 preview.setJpegQuality(jpegQuality)
                 preview.setExternalCaptureActive(seriesRunning)
             },
+            onRelease = CameraPreviewView::stopReportingFinderFrames,
             modifier = Modifier.fillMaxSize()
         )
+
+        if (skyGuide != null) CaptureSkyMarker(skyGuide, finderFrame, Modifier.fillMaxSize())
 
         tapFocusEvent?.let { event ->
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1127,13 +1140,19 @@ internal fun CameraScreen(
                             seriesRunning -> "Кадр $seriesCurrentFrame из $seriesFrameCount"
                             darkFramesRunning -> "Dark $darkFramesCurrent из $darkFramesCount"
                             isCapturing -> captureStatus ?: "Съёмка…"
+                            skyGuide != null -> skyGuide.target.label
                             else -> "${formatExposure(exposureTimeNs)} · ISO $iso"
                         },
+                        modifier = if (skyGuide != null) Modifier.testTag("camera-guide-title") else Modifier,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (skyGuide != null) IconButton(onClick = onDismissSkyGuide,
+                    modifier = Modifier.semantics { contentDescription = "Убрать метку" }) {
+                    Text("×", style = MaterialTheme.typography.titleLarge)
                 }
             }
         }

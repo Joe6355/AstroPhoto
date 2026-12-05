@@ -6,6 +6,10 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import kotlin.math.*
 
+internal data class SkyGuide(val place: PlannerPlace, val target: PlannerTarget)
+
+internal data class FinderFrame(val optics: FinderOptics?)
+
 internal data class FinderProjection(val right: Double, val up: Double, val distance: Double) {
     val centered get() = distance <= 4.0
 

@@ -32,7 +32,7 @@ private val dayLabel = DateTimeFormatter.ofPattern("EEE, d MMM", plannerLocale)
 private val clockLabel = DateTimeFormatter.ofPattern("HH:mm", plannerLocale)
 
 @Composable
-private fun plannerNow(): Instant {
+internal fun plannerNow(): Instant {
     val lifecycle = LocalContext.current.findComponentActivity()?.lifecycle
     val now by produceState(Instant.now(), lifecycle) {
         lifecycle?.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -47,12 +47,13 @@ private fun plannerNow(): Instant {
 
 @Composable
 internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Boolean, requestCamera: () -> Unit,
-                                onBack: () -> Unit, onOpenCamera: () -> Unit) {
+                                onBack: () -> Unit, onOpenCamera: (SkyGuide) -> Unit) {
     var selectedPlace by remember(store) { mutableStateOf(store.manualOverride()) }
     var choosingPlace by rememberSaveable { mutableStateOf(false) }
     var finding by rememberSaveable { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf(PlannerTarget.PLEIADES) }
     var forecast by rememberSaveable { mutableStateOf(false) }
+    var showBelowHorizon by rememberSaveable { mutableStateOf(false) }
     fun choose(place: PlannerPlace, device: Boolean) {
         store.select(place, device)
         selectedPlace = place
@@ -68,6 +69,13 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     }
     val now = plannerNow()
     val localClock = now.atZone(ZoneId.systemDefault())
+    val (above, below) = remember(place, now) {
+        PlannerTarget.entries.map { it to targetPosition(it, place, now) }.partition { (_, position) -> position.altitude >= 0 }
+    }
+    val aimAt = { selected: PlannerTarget ->
+        target = selected
+        finding = true
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         AstroTopBar("План съёмки", onBack = onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
@@ -78,31 +86,37 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             AstroSecondaryButton("${place.name}  ·  Сменить место", { choosingPlace = true }, Modifier.fillMaxWidth())
-            AstroCard(Modifier.fillMaxWidth()) {
-                Text("На что навестись", style = MaterialTheme.typography.titleMedium)
-                PlannerTarget.entries.forEachIndexed { index, obj ->
-                    val position = remember(now, place, obj) { targetPosition(obj, place, now) }
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { target = obj; finding = true }
-                        .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(obj.label, style = MaterialTheme.typography.titleMedium)
-                            Text(skyDirectionWords(position.azimuth, position.altitude),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text("›", Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.headlineSmall)
-                    }
-                    if (index < PlannerTarget.entries.lastIndex) HorizontalDivider()
-                }
-            }
             AstroTextButton(if (forecast) "Скрыть прогноз" else "Прогноз на 7 ночей", { forecast = !forecast })
             if (forecast) NightForecast(place, target, now) { target = it }
+            if (above.isNotEmpty()) {
+                AstroCard(Modifier.fillMaxWidth()) {
+                    Text("Над горизонтом", style = MaterialTheme.typography.titleMedium)
+                    above.forEachIndexed { index, (obj, position) ->
+                        if (index > 0) HorizontalDivider()
+                        PlannerTargetRow(obj, skyDirectionWords(position.azimuth, position.altitude), aimAt)
+                    }
+                }
+            }
+            if (below.isNotEmpty()) {
+                AstroTextButton(if (showBelowHorizon) "Скрыть цели под горизонтом" else "Под горизонтом · ${below.size}",
+                    { showBelowHorizon = !showBelowHorizon })
+                if (showBelowHorizon) AstroCard(Modifier.fillMaxWidth()) {
+                    below.forEachIndexed { index, (obj, _) ->
+                        if (index > 0) HorizontalDivider()
+                        PlannerTargetRow(obj, null, aimAt)
+                    }
+                }
+            }
         }
     }
     if (finding) Dialog(onDismissRequest = { finding = false },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        SkyFinderScreen(place, target, now, cameraPermission, requestCamera, onBack = { finding = false },
-            onCamera = { finding = false; onOpenCamera() })
+        val guide = SkyGuide(place, target)
+        SkyFinderScreen(guide, now, cameraPermission, requestCamera, onBack = { finding = false },
+            onCamera = {
+                finding = false
+                onOpenCamera(guide)
+            })
     }
     if (choosingPlace) Dialog(onDismissRequest = { choosingPlace = false }) {
         Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
@@ -115,12 +129,37 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
 }
 
 @Composable
+private fun PlannerTargetRow(target: PlannerTarget, hint: String?, onClick: (PlannerTarget) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { onClick(target) }
+        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(target.label, style = MaterialTheme.typography.titleMedium)
+            if (hint != null) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall)
+        }
+        Text("›", Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.headlineSmall)
+    }
+}
+
+@Composable
 private fun NightForecast(place: PlannerPlace, target: PlannerTarget, now: Instant, onTarget: (PlannerTarget) -> Unit) {
     val first = firstPlannerNight(now, place)
     AstroCard(Modifier.fillMaxWidth()) {
-        Text("Безлунные окна", style = MaterialTheme.typography.titleMedium)
-        Text("Когда темно и цель над горизонтом · ${place.zone.id}", style = MaterialTheme.typography.bodySmall)
-        AstroSegmentedControl(PlannerTarget.entries, target, { it.label }, onTarget)
+        Text(target.timing.title, style = MaterialTheme.typography.titleMedium)
+        Text("${target.timing.description} · ${place.zone.id}", style = MaterialTheme.typography.bodySmall)
+        Box {
+            var choosingTarget by remember { mutableStateOf(false) }
+            AstroSecondaryButton("${target.label} ▾", { choosingTarget = true }, Modifier.fillMaxWidth())
+            DropdownMenu(choosingTarget, { choosingTarget = false }, Modifier.heightIn(max = 380.dp)) {
+                PlannerTarget.entries.forEach { item ->
+                    DropdownMenuItem(text = { Text(item.label) }, modifier = Modifier.testTag("forecast-target-${item.name}"), onClick = {
+                        choosingTarget = false
+                        onTarget(item)
+                    })
+                }
+            }
+        }
         key(first, place, target) {
             val week by produceState<List<PlannerNight?>?>(null) {
                 value = withContext(Dispatchers.Default) {

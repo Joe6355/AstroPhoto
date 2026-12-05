@@ -28,7 +28,7 @@ class NightPlannerTest {
         assertEquals(december.plusDays(1), firstPlannerNight(Instant.parse("2026-12-04T04:30:00Z"), yekaterinburg))
     }
 
-    @Test fun allCatalogueDirectionsMatchIndependentAirlessAltAzReference() {
+    @Test fun originalDeepSkyDirectionsMatchIndependentAirlessAltAzReference() {
         // Astropy 8.0.3, ICRS to AltAz, height 0 m and pressure 0 hPa.
         val instant = Instant.parse("2026-12-03T18:00:00Z")
         for ((target, azimuth, altitude) in listOf(
@@ -39,6 +39,43 @@ class NightPlannerTest {
             val actual = targetPosition(target, yekaterinburg, instant)
             assertEquals(target.name, azimuth, actual.azimuth, 0.05)
             assertEquals(target.name, altitude, actual.altitude, 0.05)
+        }
+    }
+
+    @Test fun movingTargetsMatchTopocentricHorizonsPositions() {
+        // JPL Horizons observer table, Greenwich (51.4779 N, 0 E, height 0), AIRLESS, quantity 4.
+        val place = PlannerPlace("Гринвич", 51.4779, 0.0, ZoneId.of("UTC"))
+        val instant = Instant.parse("2026-12-06T00:00:00Z")
+        for ((target, azimuth, altitude) in listOf(
+            Triple(PlannerTarget.MOON, 58.110687, -46.556156),
+            Triple(PlannerTarget.VENUS, 57.989949, -34.597144),
+            Triple(PlannerTarget.MARS, 88.566566, 14.821210),
+            Triple(PlannerTarget.JUPITER, 93.550753, 19.905923),
+            Triple(PlannerTarget.SATURN, 251.682288, 15.034180)
+        )) {
+            val actual = targetPosition(target, place, instant)
+            assertEquals(target.name, azimuth, actual.azimuth, 0.05)
+            assertEquals(target.name, altitude, actual.altitude, 0.05)
+        }
+    }
+
+    @Test fun moonForecastUsesMoonUpAndPlanetForecastAllowsTwilight() {
+        val atGreenwich = PlannerPlace("Гринвич", 51.4779, 0.0, ZoneId.of("UTC"))
+        val date = LocalDate.of(2026, 12, 5)
+        val moon = calculatePlannerNight(date, atGreenwich, PlannerTarget.MOON)
+        val jupiter = calculatePlannerNight(date, atGreenwich, PlannerTarget.JUPITER)
+        assertEquals(moon.aboveHorizon, moon.windows)
+        assertTrue(moon.windows.isNotEmpty())
+        assertTrue(jupiter.windows.isNotEmpty())
+        assertEquals(PlannerTiming.MOON, moon.timing)
+        assertEquals(PlannerTiming.PLANET, jupiter.timing)
+        for (minute in 0L until 1440 step 20L) {
+            val at = moon.span.start.plusSeconds(minute * 60)
+            val moonHigh = targetPosition(PlannerTarget.MOON, atGreenwich, at).altitude
+            val jupiterHigh = targetPosition(PlannerTarget.JUPITER, atGreenwich, at).altitude
+            if (abs(moonHigh) > 0.02) assertEquals(moonHigh > 0, moon.windows.any { at in it })
+            if (abs(jupiterHigh) > 0.02) assertEquals(jupiterHigh > 0 && !sunAboveHorizon(atGreenwich, at),
+                jupiter.windows.any { at in it })
         }
     }
 

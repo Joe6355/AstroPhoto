@@ -2,10 +2,36 @@ package com.joe6355.astrophoto
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppNavigationControllerTest {
+    @Test fun guidedCameraKeepsItsTargetThroughHelpAndClearsItOnExit() {
+        val navigation = AppNavigationController()
+        val guide = SkyGuide(plannerCities.first(), PlannerTarget.MOON)
+        navigation.navigateTo(AppScreen.NightPlanner)
+        navigation.openGuidedCamera(guide)
+        assertEquals(AppScreen.Camera, navigation.currentScreen.value)
+        assertEquals(guide, navigation.cameraGuide)
+        navigation.navigateTo(AppScreen.Help)
+        navigation.navigateBack()
+        assertEquals(guide, navigation.cameraGuide)
+
+        navigation.dismissCameraGuide()
+        assertEquals(AppScreen.Camera, navigation.currentScreen.value)
+        assertNull(navigation.cameraGuide)
+        navigation.openGuidedCamera(guide)
+        navigation.navigateBack()
+        assertEquals(AppScreen.NightPlanner, navigation.currentScreen.value)
+        assertNull(navigation.cameraGuide)
+
+        navigation.openGuidedCamera(guide)
+        navigation.navigateTopLevel(AppScreen.Diagnostics)
+        navigation.navigateTopLevel(AppScreen.Camera)
+        assertNull(navigation.cameraGuide)
+    }
+
     @Test fun rootTabsReturnHomeWithoutReplayingOldTabs() {
         val navigation = AppNavigationController()
         navigation.navigateTopLevel(AppScreen.Camera)

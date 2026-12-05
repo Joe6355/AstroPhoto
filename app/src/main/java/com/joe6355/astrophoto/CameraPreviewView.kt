@@ -181,7 +181,9 @@ class CameraPreviewView @JvmOverloads constructor(
     private var headlessSurfaceTexture: SurfaceTexture? = null
     private var previewSize: Size? = null
     private var sensorOrientation = 0
-    internal var onFinderFrame: ((FinderOptics?) -> Unit)? = null
+    private var finderPreviewOnly = false
+    private var useFinderTransform = false
+    private var onFinderFrame: ((FinderFrame?) -> Unit)? = null
     private var finderOptics: FinderOptics? = null
     private var finderFrameDisplayed = false
     private var finderDisplayRotation = -1
@@ -255,15 +257,26 @@ class CameraPreviewView @JvmOverloads constructor(
             }
 
             override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
-                val notify = onFinderFrame ?: return
-                if (!active) return
+                if (!active || !useFinderTransform) return
                 if (display?.rotation != finderDisplayRotation) previewSize?.let { configureTransform(width, height, it) }
+                val notify = onFinderFrame ?: return
                 if (!finderFrameDisplayed) {
                     finderFrameDisplayed = true
-                    notify(finderOptics)
+                    notify(FinderFrame(finderOptics))
                 }
             }
         }
+    }
+
+    /** Configure before attaching the view. A guided capture still has the regular JPEG and focus controls. */
+    internal fun configureFinder(previewOnly: Boolean, onFrame: (FinderFrame?) -> Unit) {
+        finderPreviewOnly = previewOnly
+        useFinderTransform = true
+        onFinderFrame = onFrame
+    }
+
+    internal fun stopReportingFinderFrames() {
+        onFinderFrame = null
     }
 
     override fun performClick(): Boolean {
@@ -275,7 +288,7 @@ class CameraPreviewView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (onFinderFrame != null) return false
+        if (finderPreviewOnly) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 touchDownX = event.x
@@ -913,7 +926,7 @@ class CameraPreviewView @JvmOverloads constructor(
             val jpegSize = streamConfigurationMap
                 ?.getOutputSizes(ImageFormat.JPEG)
                 ?.maxByOrNull { it.width.toLong() * it.height }
-            val jpegCaptureAvailable = onFinderFrame == null && jpegSize?.let(::createJpegImageReader) == true
+            val jpegCaptureAvailable = !finderPreviewOnly && jpegSize?.let(::createJpegImageReader) == true
             val cameraCapabilities = ManualCameraCapabilities(
                 cameraId = cameraId,
                 exposureRangeNs = exposureRangeSelection.effectiveRangeNs,
@@ -1030,7 +1043,7 @@ class CameraPreviewView @JvmOverloads constructor(
             val requestBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                 addTarget(surface)
                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                if (onFinderFrame != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                if (useFinderTransform && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     cameraCharacteristics?.get(CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES)
                         ?.contains(CaptureRequest.SCALER_ROTATE_AND_CROP_NONE) == true) {
                     set(CaptureRequest.SCALER_ROTATE_AND_CROP, CaptureRequest.SCALER_ROTATE_AND_CROP_NONE)
@@ -1255,7 +1268,7 @@ class CameraPreviewView @JvmOverloads constructor(
                 mainHandler.post {
                     if (captureSession === session && active) {
                         finderOptics = optics
-                        if (finderFrameDisplayed) onFinderFrame?.invoke(optics)
+                        if (finderFrameDisplayed) onFinderFrame?.invoke(FinderFrame(optics))
                     }
                 }
             }
@@ -1610,7 +1623,7 @@ class CameraPreviewView @JvmOverloads constructor(
         val centerX = viewRect.centerX()
         val centerY = viewRect.centerY()
 
-        if (onFinderFrame != null) {
+        if (useFinderTransform) {
             // TextureView already applies sensor orientation, then stretches that buffer to its bounds.
             val naturalWidth = if (sensorOrientation % 180 == 0) size.width else size.height
             val naturalHeight = if (sensorOrientation % 180 == 0) size.height else size.width
@@ -1667,6 +1680,7 @@ class CameraPreviewView @JvmOverloads constructor(
     private fun closeCamera() {
         openingCamera = false
         previewStarted = false
+        if (finderFrameDisplayed) mainHandler.post { if (!finderFrameDisplayed) onFinderFrame?.invoke(null) }
         finderFrameDisplayed = false
         finderOptics = null
         headlessPreviewFrameReceived = false

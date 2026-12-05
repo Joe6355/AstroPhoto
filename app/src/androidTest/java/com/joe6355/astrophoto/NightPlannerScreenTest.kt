@@ -24,7 +24,7 @@ class NightPlannerScreenTest {
     private val store by lazy { PlannerPlaceStore(preferences) }
     @Before fun clearTestPlace() { preferences.edit().clear().commit() }
 
-    private fun openWith(place: PlannerPlace, granted: Boolean = false, permission: () -> Unit = {}, capture: () -> Unit = {}) {
+    private fun openWith(place: PlannerPlace, granted: Boolean = false, permission: () -> Unit = {}, capture: (SkyGuide) -> Unit = {}) {
         store.select(place, false)
         compose.setContent { AstroPhotoTheme { NightPlannerScreen(store, granted, permission, {}, capture) } }
     }
@@ -63,24 +63,39 @@ class NightPlannerScreenTest {
 
     @Test fun tappingTargetOpensFinderAndPermissionFallback() {
         var requested = false
-        var camera = false
-        openWith(customPlannerPlace("89.9", "0", "UTC")!!, permission = { requested = true }, capture = { camera = true })
+        var cameraGuide: SkyGuide? = null
+        val place = customPlannerPlace("89.9", "0", "UTC")!!
+        openWith(place, permission = { requested = true }, capture = { cameraGuide = it })
         compose.onNodeWithText("Плеяды").performClick()
         compose.onNodeWithText("сейчас", substring = true).assertExists()
         compose.onNodeWithTag("finder-feed").assertTextContains("без доступа", substring = true)
         compose.onNodeWithTag("finder-preview").assertDoesNotExist()
         compose.onNodeWithText("Включить камеру").performScrollTo().performClick()
         compose.onNodeWithText("К съёмке").performScrollTo().performClick()
-        compose.runOnIdle { assertTrue(requested && camera) }
+        compose.runOnIdle {
+            assertTrue(requested)
+            assertEquals(SkyGuide(place, PlannerTarget.PLEIADES), cameraGuide)
+        }
     }
 
     @Test fun belowHorizonDoesNotAcquireCamera() {
         openWith(customPlannerPlace("-89.9", "0", "UTC")!!, granted = true)
-        compose.onNodeWithText("Плеяды").performClick()
+        compose.onNodeWithText("Плеяды").assertDoesNotExist()
+        compose.onNodeWithText("Под горизонтом · ", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("Плеяды").performScrollTo().performClick()
         compose.onNodeWithText("Цель сейчас под горизонтом").assertExists()
         compose.onNodeWithTag("finder-preview").assertDoesNotExist()
         compose.onNodeWithText("Выбрать другой объект").performClick()
-        compose.onNodeWithText("Сейчас на небе").assertExists()
+        compose.onNodeWithText("Скрыть цели под горизонтом").assertExists()
+    }
+
+    @Test fun forecastOffersTheExpandedCatalogueAndShowsTheMoonsOwnWindows() {
+        openWith(plannerCities.first())
+        compose.onNodeWithText("Прогноз на 7 ночей").performClick()
+        compose.onNodeWithText("Плеяды ▾").performClick()
+        compose.onNodeWithTag("forecast-target-MOON").performClick()
+        compose.onNodeWithText("Луна над горизонтом").assertExists()
+        compose.onNodeWithText("Безлунные окна").assertDoesNotExist()
     }
 
     @Test fun oldCityIsAvailableAsFallbackAndGpsNeverSavesCoordinates() {

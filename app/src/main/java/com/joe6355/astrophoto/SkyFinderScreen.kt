@@ -26,6 +26,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.joe6355.astrophoto.ui.*
+import io.github.cosinekitty.astronomy.Topocentric
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -35,22 +36,38 @@ import kotlinx.coroutines.delay
 private val finderClock = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
-internal fun SkyFinderScreen(place: PlannerPlace, target: PlannerTarget, now: Instant, cameraPermission: Boolean,
-                             requestCamera: () -> Unit, onBack: () -> Unit, onCamera: () -> Unit) {
+private fun finderResumed(): Boolean {
     val context = LocalContext.current
     val lifecycle = remember(context) { context.findComponentActivity()?.lifecycle }
-    val position = remember(place, target, now) { targetPosition(target, place, now) }
-    val daylight = remember(place, now) { sunAboveHorizon(place, now) }
-    val declination = remember(place, now.atZone(place.zone).toLocalDate()) {
-        GeomagneticField(place.latitude.toFloat(), place.longitude.toFloat(), 0f, now.toEpochMilli()).declination.toDouble()
-    }
-    val above = position.altitude >= 0
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle?.currentState == Lifecycle.State.RESUMED) }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, _ -> resumed = lifecycle?.currentState == Lifecycle.State.RESUMED }
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
+    return resumed
+}
+
+private data class FinderAim(val position: Topocentric, val attitude: FinderAttitude, val projection: FinderProjection?, val displayTurns: Int) {
+    val above get() = position.altitude >= 0
+    val needsCalibration get() = (attitude as? FinderAttitude.Reading)?.reliable == false
+    val status get() = when {
+        !above -> "Цель сейчас под горизонтом"
+        attitude === FinderAttitude.Unavailable -> "Компас недоступен"
+        needsCalibration -> "Откалибруйте компас"
+        else -> projection?.instruction() ?: "Ждём компас…"
+    }
+}
+
+@Composable
+private fun finderAim(guide: SkyGuide, now: Instant, resumed: Boolean): FinderAim {
+    val context = LocalContext.current
+    val (place, target) = guide
+    val position = remember(guide, now) { targetPosition(target, place, now) }
+    val declination = remember(place, now.atZone(place.zone).toLocalDate()) {
+        GeomagneticField(place.latitude.toFloat(), place.longitude.toFloat(), 0f, now.toEpochMilli()).declination.toDouble()
+    }
+    val above = position.altitude >= 0
     var attitude by remember(above, resumed) { mutableStateOf<FinderAttitude>(FinderAttitude.Waiting) }
     DisposableEffect(context, above, resumed) {
         val manager = context.getSystemService(SensorManager::class.java)
@@ -64,32 +81,38 @@ internal fun SkyFinderScreen(place: PlannerPlace, target: PlannerTarget, now: In
             if (attitude === FinderAttitude.Waiting) attitude = FinderAttitude.Unavailable
         }
     }
-    val reading = attitude as? FinderAttitude.Reading
     val displayTurns = LocalView.current.display?.rotation ?: 0
-    val projected = reading?.let { projectFinderTarget(position.azimuth, position.altitude, declination, it.rotation, displayTurns) }
+    val reading = attitude as? FinderAttitude.Reading
+    val projected = reading?.takeIf { it.reliable }?.let {
+        projectFinderTarget(position.azimuth, position.altitude, declination, it.rotation, displayTurns)
+    }
+    return FinderAim(position, attitude, projected, displayTurns)
+}
+
+@Composable
+internal fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boolean,
+                             requestCamera: () -> Unit, onBack: () -> Unit, onCamera: () -> Unit) {
+    val (place, target) = guide
+    val resumed = finderResumed()
+    val aim = finderAim(guide, now, resumed)
+    val daylight = remember(place, now) { sunAboveHorizon(place, now) }
+    val above = aim.above
     val series by SeriesCaptureCoordinator.state.collectAsState()
     val busy = series?.running == true
     val canPreview = above && cameraPermission && resumed && !busy
     var attempt by remember { mutableIntStateOf(0) }
     var failed by remember(canPreview, attempt) { mutableStateOf(false) }
-    var streaming by remember(canPreview, attempt) { mutableStateOf(false) }
-    var optics by remember(canPreview, attempt) { mutableStateOf<FinderOptics?>(null) }
+    var frame by remember(canPreview, attempt) { mutableStateOf<FinderFrame?>(null) }
+    val streaming = frame != null
     LaunchedEffect(canPreview, streaming, attempt) {
         if (canPreview && !streaming) { delay(12_000); failed = true }
     }
-    val status = when {
-        !above -> "Цель сейчас под горизонтом"
-        attitude === FinderAttitude.Unavailable -> "Компас недоступен"
-        reading == null || projected == null -> "Ждём компас…"
-        !reading.reliable -> "Откалибруйте компас"
-        else -> projected.instruction()
-    }
     val help = when {
         !above -> "Выберите другой объект или посмотрите прогноз на семь ночей."
-        reading != null && !reading.reliable -> "Отойдите от металла и плавно опишите телефоном восьмёрку."
-        projected?.centered == true -> "Удерживайте телефон в этом положении."
-        projected != null -> "Поворачивайте телефон по стрелке. Совместите метку с перекрестием."
-        else -> skyDirectionWords(position.azimuth, position.altitude) + "."
+        aim.needsCalibration -> "Отойдите от металла и плавно опишите телефоном восьмёрку."
+        aim.projection?.centered == true -> "Удерживайте телефон в этом положении."
+        aim.projection != null -> "Поворачивайте телефон по стрелке. Совместите метку с перекрестием."
+        else -> skyDirectionWords(aim.position.azimuth, aim.position.altitude) + "."
     }
     val viewer: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier.clipToBounds().background(Color(0xFF101C23)), contentAlignment = Alignment.Center) {
@@ -97,16 +120,12 @@ internal fun SkyFinderScreen(place: PlannerPlace, target: PlannerTarget, now: In
                 AndroidView(factory = { base ->
                     CameraPreviewView(base, onCameraError = { failed = true }).apply {
                         setExposureAnalysisEnabled(false)
-                        onFinderFrame = { lens -> optics = lens; streaming = true }
+                        configureFinder(previewOnly = true) { frame = it }
                     }
-                }, onRelease = { preview ->
-                    preview.onFinderFrame = null
-                    streaming = false
-                    optics = null
-                }, modifier = Modifier.fillMaxSize().testTag("finder-preview"))
+                }, onRelease = CameraPreviewView::stopReportingFinderFrames, modifier = Modifier.fillMaxSize().testTag("finder-preview"))
             }
             val live = streaming && canPreview && !failed
-            FinderReticle(if (reading?.reliable == true) projected else null, if (live) optics else null, displayTurns,
+            FinderReticle(aim.projection, if (live) frame?.optics else null, aim.displayTurns,
                 Modifier.fillMaxSize().testTag("finder-reticle"))
             Text(when {
                 live -> "Камера"
@@ -122,7 +141,7 @@ internal fun SkyFinderScreen(place: PlannerPlace, target: PlannerTarget, now: In
     val instructions: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(status, Modifier.testTag("finder-direction"), style = MaterialTheme.typography.titleLarge)
+            Text(aim.status, Modifier.testTag("finder-direction"), style = MaterialTheme.typography.titleLarge)
             Text(help, style = MaterialTheme.typography.bodyMedium)
             if (above && daylight) Text("Сейчас светло: слабые объекты могут быть не видны.",
                 style = MaterialTheme.typography.bodySmall)
@@ -157,7 +176,26 @@ internal fun SkyFinderScreen(place: PlannerPlace, target: PlannerTarget, now: In
 }
 
 @Composable
-private fun FinderReticle(target: FinderProjection?, optics: FinderOptics?, displayTurns: Int, modifier: Modifier) {
+internal fun CaptureSkyMarker(guide: SkyGuide, frame: State<FinderFrame?>, modifier: Modifier = Modifier) {
+    val resumed = finderResumed()
+    val aim = finderAim(guide, plannerNow(), resumed)
+    if (!resumed) return
+    val preview = frame.value
+    Box(modifier) {
+        if (aim.above && preview != null) {
+            FinderReticle(aim.projection, preview.optics, aim.displayTurns,
+                Modifier.fillMaxSize().testTag("camera-guide-reticle"), keepArrowNearCenter = true)
+        }
+        val status = if (aim.above && preview == null) "Ждём изображение…" else aim.status
+        Text(status, Modifier.align(Alignment.Center).offset(y = 34.dp).testTag("camera-guide-direction")
+            .background(Color.Black.copy(alpha = .72f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+            color = Color.White, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun FinderReticle(target: FinderProjection?, optics: FinderOptics?, displayTurns: Int, modifier: Modifier,
+                          keepArrowNearCenter: Boolean = false) {
     val accent = MaterialTheme.colorScheme.primary
     Canvas(modifier) {
         val dark = Color.Black.copy(alpha = .85f)
@@ -185,7 +223,9 @@ private fun FinderReticle(target: FinderProjection?, optics: FinderOptics?, disp
             val length = hypot(target.right, target.up)
             val direction = if (length < 1e-6) Offset(1f, 0f)
                 else Offset((target.right / length).toFloat(), (-target.up / length).toFloat())
-            val distance = min(limitX / abs(direction.x), limitY / abs(direction.y))
+            val arrowX = if (keepArrowNearCenter) min(limitX, 136.dp.toPx()) else limitX
+            val arrowY = if (keepArrowNearCenter) min(limitY, 92.dp.toPx()) else limitY
+            val distance = min(arrowX / abs(direction.x), arrowY / abs(direction.y))
             val tip = center + direction * distance
             val base = tip - direction * 16.dp.toPx()
             val side = Offset(-direction.y, direction.x) * 8.dp.toPx()
