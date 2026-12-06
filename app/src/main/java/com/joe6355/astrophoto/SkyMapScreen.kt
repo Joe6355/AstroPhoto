@@ -182,21 +182,24 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderC
                 val labelOrder = compareByDescending<Pair<PlannerTarget, Offset>> { it.first.pattern != null }
                     .thenBy { (_, position) -> (position - centre).getDistanceSquared() }
                 targetPoints.sortedWith(labelOrder).forEach { (target, position) ->
-                    val toRight = position.x + labelGap + labelWidth <= width || position.x < width / 2
-                    val left = (if (toRight) position.x + labelGap else position.x - labelGap - labelWidth)
-                        .coerceIn(0f, (width - labelWidth).coerceAtLeast(0f))
                     val top = (position.y - labelHeight / 2).coerceIn(0f, (height - labelHeight).coerceAtLeast(0f))
-                    if (drawnLabels.none { abs(it.x - left) < labelWidth && abs(it.y - top) < labelHeight }) {
-                        drawnLabels += Offset(left, top)
-                        Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.width(labelSpace),
-                            contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd) {
-                            Box(Modifier.heightIn(min = 44.dp).testTag("map-target-${target.name}")
-                                .clickable(role = Role.Button) { onAim(target) }, contentAlignment = Alignment.Center) {
-                                Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .88f),
-                                    shape = MaterialTheme.shapes.small) {
-                                    Text(target.label, Modifier.padding(horizontal = 8.dp, vertical = 5.dp), maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-                                }
+                    val preferRight = position.x + labelGap + labelWidth <= width || position.x < width / 2
+                    val (left, toRight) = listOf(preferRight, !preferRight).firstNotNullOfOrNull { right ->
+                        val candidate = (if (right) position.x + labelGap else position.x - labelGap - labelWidth)
+                            .coerceIn(0f, (width - labelWidth).coerceAtLeast(0f))
+                        (candidate to right).takeIf {
+                            drawnLabels.none { abs(it.x - candidate) < labelWidth && abs(it.y - top) < labelHeight }
+                        }
+                    } ?: return@forEach
+                    drawnLabels += Offset(left, top)
+                    Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.width(labelSpace),
+                        contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd) {
+                        Box(Modifier.heightIn(min = 44.dp).testTag("map-target-${target.name}")
+                            .clickable(role = Role.Button) { onAim(target) }, contentAlignment = Alignment.Center) {
+                            Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .88f),
+                                shape = MaterialTheme.shapes.small) {
+                                Text(target.label, Modifier.padding(horizontal = 8.dp, vertical = 5.dp), maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
