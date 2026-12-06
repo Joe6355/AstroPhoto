@@ -73,7 +73,9 @@ private val jpegCentre = StarRay(0.0, 0.0, -1.0)
 internal const val STAR_ALIGNMENT_MIN_MATCHES = 6
 internal const val STAR_ALIGNMENT_SEARCH_DEGREES = 35.0
 private const val pairToleranceDegrees = 0.65
-private val pointTolerance = cos(Math.toRadians(0.6))
+private val pointToleranceRadians = Math.toRadians(0.6)
+private val pointTolerance = cos(pointToleranceRadians)
+private val pointChord = 2 * sin(pointToleranceRadians / 2)
 private val sameCentre = cos(Math.toRadians(1.2))
 
 private class StarBasis(first: StarRay, second: StarRay) {
@@ -82,7 +84,11 @@ private class StarBasis(first: StarRay, second: StarRay) {
     private val z = x cross y
 
     fun coordinates(ray: StarRay) = StarRay(ray dot x, ray dot y, ray dot z)
-    fun direction(coordinates: StarRay) = x * coordinates.x + y * coordinates.y + z * coordinates.z
+    fun direction(coordinates: StarRay) = StarRay(
+        x.x * coordinates.x + y.x * coordinates.y + z.x * coordinates.z,
+        x.y * coordinates.x + y.y * coordinates.y + z.y * coordinates.z,
+        x.z * coordinates.x + y.z * coordinates.y + z.z * coordinates.z
+    )
 }
 
 private data class StarPair(val first: Int, val second: Int, val separation: Double)
@@ -98,6 +104,7 @@ internal fun matchStarFrame(observed: List<StarRay>, catalogue: List<StarRay>, e
             if (separation in 5.0..100.0) add(StarPair(first, second, separation))
         }
     }.sortedBy { it.separation }
+    val catalogueByX = catalogue.sortedBy { it.x }
     val solutions = mutableListOf<StarFrameSolution>()
     val centreLimit = cos(Math.toRadians(STAR_ALIGNMENT_SEARCH_DEGREES))
 
@@ -120,7 +127,7 @@ internal fun matchStarFrame(observed: List<StarRay>, catalogue: List<StarRay>, e
                     else StarBasis(catalogue[pair.first], catalogue[pair.second])
                 val centre = skyBasis.direction(localCentre).unit()
                 if ((centre dot expectedCentre) < centreLimit) continue
-                val score = verifyStarRotation(skyBasis, localImage, image, catalogue, centre) ?: continue
+                val score = verifyStarRotation(skyBasis, localImage, image, catalogueByX, centre) ?: continue
                 val same = solutions.indexOfFirst { (it.centre dot centre) >= sameCentre }
                 if (same < 0) solutions += score
                 else if (solutionOrder.compare(score, solutions[same]) < 0) solutions[same] = score
@@ -136,7 +143,7 @@ internal fun matchStarFrame(observed: List<StarRay>, catalogue: List<StarRay>, e
 private val solutionOrder = compareByDescending<StarFrameSolution> { it.matchedStars }.thenBy { it.rmsDegrees }
 
 private fun verifyStarRotation(skyBasis: StarBasis, localImage: List<StarRay>, image: List<StarRay>,
-                               catalogue: List<StarRay>, centre: StarRay): StarFrameSolution? {
+                               catalogueByX: List<StarRay>, centre: StarRay): StarFrameSolution? {
     val used = IntArray(image.size)
     var hits = 0
     var errorSquared = 0.0
@@ -149,8 +156,13 @@ private fun verifyStarRotation(skyBasis: StarBasis, localImage: List<StarRay>, i
         val direction = skyBasis.direction(localImage[i])
         var nearest = -1
         var similarity = pointTolerance
-        for (j in catalogue.indices) {
-            val dot = direction dot catalogue[j]
+        // A coordinate difference greater than the chord excludes a match within the angular tolerance.
+        val start = catalogueByX.binarySearchBy(direction.x - pointChord) { it.x }.let { if (it >= 0) it else -it - 1 }
+        val lastX = direction.x + pointChord
+        for (j in start until catalogueByX.size) {
+            val reference = catalogueByX[j]
+            if (reference.x > lastX) break
+            val dot = direction dot reference
             if (dot > similarity) {
                 nearest = j
                 similarity = dot

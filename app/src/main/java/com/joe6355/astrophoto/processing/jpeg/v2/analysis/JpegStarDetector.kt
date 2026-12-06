@@ -22,7 +22,8 @@ class JpegStarDetector {
         maxStars: Int = 260,
         staticArtifactMask: StaticArtifactMask? = null,
         allowBroadStars: Boolean = false,
-        useLocalBackground: Boolean = false
+        useLocalBackground: Boolean = false,
+        checkCancelled: (() -> Unit)? = null
     ): JpegStarDetectionResult {
         require(mask.width == image.width && mask.height == image.height)
         require(
@@ -64,6 +65,7 @@ class JpegStarDetector {
         val candidates = mutableListOf<DetectedStar>()
 
         for (centerY in ANALYSIS_RADIUS until image.height - ANALYSIS_RADIUS) {
+            checkCancelled?.invoke()
             for (centerX in ANALYSIS_RADIUS until image.width - ANALYSIS_RADIUS) {
                 if (!mask.contains(centerX, centerY)) continue
                 if (staticArtifactMask?.contains(centerX.toFloat(), centerY.toFloat()) == true) continue
