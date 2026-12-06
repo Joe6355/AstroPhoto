@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -141,13 +142,15 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, onBack: () -> Unit,
                     val top = (position.y - labelHeight / 2).coerceIn(0f, (height - labelHeight).coerceAtLeast(0f))
                     if (drawnLabels.none { abs(it.x - left) < labelWidth && abs(it.y - top) < labelHeight }) {
                         drawnLabels += Offset(left, top)
-                        Surface(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.widthIn(max = 136.dp)
+                        Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.widthIn(max = 136.dp)
                             .testTag("map-target-${target.name}").heightIn(min = 44.dp)
                             .clickable(role = Role.Button) { onAim(target) },
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .88f),
-                            shape = MaterialTheme.shapes.small) {
-                            Text(target.label, Modifier.padding(horizontal = 8.dp, vertical = 7.dp), maxLines = 2,
-                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                            contentAlignment = Alignment.CenterStart) {
+                            Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .88f),
+                                shape = MaterialTheme.shapes.small) {
+                                Text(target.label, Modifier.padding(horizontal = 8.dp, vertical = 5.dp), maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }

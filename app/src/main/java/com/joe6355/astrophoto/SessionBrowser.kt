@@ -575,7 +575,7 @@ internal fun SessionSummaryCard(
                     Text("Активная", color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelMedium)
                 }
-                session.skyTarget?.let {
+                session.skyTarget?.takeUnless { it.label.equals(session.sessionName.replace('_', ' '), ignoreCase = true) }?.let {
                     Text(it.label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                 }
             Text(
