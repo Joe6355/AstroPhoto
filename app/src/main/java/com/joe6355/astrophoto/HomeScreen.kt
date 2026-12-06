@@ -55,8 +55,7 @@ fun AstroHomeScreen(
     recentSession: SessionSummary? = null,
     onOpenRecentSession: () -> Unit = onOpenSessions,
     nativeAdContent: (@Composable () -> Unit)? = null,
-    onOpenPlanner: (() -> Unit)? = null,
-    skyRecommendations: (@Composable () -> Unit)? = null
+    onOpenPlanner: (() -> Unit)? = null
 ) {
     var sceneIndex by rememberSaveable { mutableIntStateOf(OrbitScene.METEORS.ordinal) }
     val scene = OrbitScene.entries[sceneIndex]
@@ -122,7 +121,6 @@ fun AstroHomeScreen(
                         AstroTextButton("Обработка", onOpenSessions)
                     }
                 }
-                skyRecommendations?.invoke()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (recentSession == null) "Ваши съёмки" else "Продолжить работу",
                         Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)

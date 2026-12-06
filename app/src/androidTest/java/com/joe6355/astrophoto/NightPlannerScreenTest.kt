@@ -5,11 +5,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
-import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -98,6 +96,9 @@ class NightPlannerScreenTest {
         compose.onNodeWithTag("forecast-target-MOON").performClick()
         compose.onNodeWithText("Луна над горизонтом").assertExists()
         compose.onNodeWithText("Безлунные окна").assertDoesNotExist()
+        compose.onNodeWithText("Луна ▾").performClick()
+        compose.onNodeWithTag("forecast-target-SIRIUS").performScrollTo().performClick()
+        compose.onNodeWithText("Безлунные окна").assertExists()
     }
 
     @Test fun manualSkyMapOpensGuidanceWithoutCameraPermission() {
@@ -108,18 +109,6 @@ class NightPlannerScreenTest {
         compose.onNodeWithTag("map-target-POLARIS").performClick()
         compose.onNodeWithTag("finder-feed").assertTextContains("без доступа", substring = true)
         compose.onNode(hasText("Полярная звезда") and !hasClickAction()).assertIsDisplayed()
-    }
-
-    @Test fun homeSuggestionOpensGuideForTheSelectedPlace() {
-        val place = customPlannerPlace("35", "0", "UTC")!!
-        store.select(place, false)
-        val now = Instant.now().truncatedTo(ChronoUnit.MINUTES)
-        val first = recommendSkyTargets(place, now).first().target
-        var guide: SkyGuide? = null
-        compose.setContent { AstroPhotoTheme { HomeSkyRecommendations(store, {}, { guide = it }) } }
-        compose.waitUntil(25_000) { compose.onAllNodesWithTag("planner-target-${first.name}").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("planner-target-${first.name}").performClick()
-        compose.runOnIdle { assertEquals(SkyGuide(place, first), guide) }
     }
 
     @Test fun oldCityIsAvailableAsFallbackAndGpsNeverSavesCoordinates() {

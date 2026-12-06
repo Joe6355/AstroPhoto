@@ -49,6 +49,33 @@ class SkyFinderTest {
         assertNull(FinderCorrection.fromMoon(pose, 214.0, 0.0, 9.0))
     }
 
+    @Test fun correctedCameraAndMapShareTheCentreAndDirectionAcrossScreenRotations() {
+        val rawRotation = finderOrientation(345.0, 34.0)
+        val correction = FinderCorrection.fromMoon(rawRotation, 8.0, 40.0, 12.0)!!
+        val reading = FinderAttitude.Reading(rawRotation, reliable = false)
+        assertNull(reading.guideRotation(null))
+        val rotation = reading.guideRotation(correction)!!
+        val (heading, altitude) = finderHeading(rotation, 12.0)
+        assertEquals(8.0, heading, .01)
+        assertEquals(40.0, altitude, .01)
+        val manual = finderOrientation(heading, altitude)
+        assertTrue(projectFinderTarget(8.0, 40.0, 0.0, manual, 0).centered)
+        val lens = finderOptics(4.0, 8.0, 6.0, 1600, 900, 1)!!
+        for (turn in 0..3) {
+            val centre = projectFinderTarget(8.0, 40.0, 12.0, rotation, turn)
+            val mapCentre = skyMapOffset(centre, 10f)!!
+            val cameraCentre = lens.offset(centre, 900f, 1600f, turn)!!
+            assertEquals(0f, mapCentre.getDistance(), .1f)
+            assertEquals(0f, cameraCentre.first, .1f)
+            assertEquals(0f, cameraCentre.second, .1f)
+            val offCentre = projectFinderTarget(15.0, 48.0, 12.0, rotation, turn)
+            val map = skyMapOffset(offCentre, 10f)!!
+            val camera = lens.offset(offCentre, 900f, 1600f, turn)!!
+            assertTrue(map.x * camera.first > 0)
+            assertTrue(map.y * camera.second > 0)
+        }
+    }
+
     @Test fun screenRotationsPreserveTheTargetAndRotateItsArrow() {
         val hints = listOf("Выше", "Левее", "Ниже", "Правее")
         for (quarter in hints.indices) {

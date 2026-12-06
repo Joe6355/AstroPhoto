@@ -64,7 +64,8 @@ class HomeScreenTest {
                 AstroHomeScreen(
                     onOpenCamera = {},
                     onOpenSessions = { destination = "sessions" },
-                    onOpenSettings = { destination = "settings" }
+                    onOpenSettings = { destination = "settings" },
+                    onOpenPlanner = { destination = "planner" }
                 )
             }
         }
@@ -76,6 +77,9 @@ class HomeScreenTest {
         composeRule.onNodeWithText("Камера").performClick()
         composeRule.onNodeWithText("Обработка").performClick()
         composeRule.runOnIdle { assertEquals("sessions", destination) }
+        composeRule.onNodeWithText("План съёмки").performClick()
+        composeRule.runOnIdle { assertEquals("planner", destination) }
+        composeRule.onNodeWithText("Что снять сегодня").assertDoesNotExist()
         composeRule.onNodeWithText("Подготовка").assertDoesNotExist()
         composeRule.onNodeWithText("О приложении").assertDoesNotExist()
         composeRule.onNodeWithText("Самопроверка").assertDoesNotExist()

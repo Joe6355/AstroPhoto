@@ -4,6 +4,7 @@ import io.github.cosinekitty.astronomy.Refraction
 import io.github.cosinekitty.astronomy.Spherical
 import io.github.cosinekitty.astronomy.Time
 import io.github.cosinekitty.astronomy.Topocentric
+import io.github.cosinekitty.astronomy.Vector
 import io.github.cosinekitty.astronomy.horizon
 import io.github.cosinekitty.astronomy.rotationEqjEqd
 import java.time.Instant
@@ -36,7 +37,12 @@ private val brightMapStars = listOf(
     SkyMapStar(2891, 7.576667, 31.888333, 1.98f), // 66Alp Gem
     SkyMapStar(2943, 7.655028, 5.225000, 0.38f), // 10Alp CMi
     SkyMapStar(2990, 7.755250, 28.026111, 1.14f), // 78Bet Gem
+    SkyMapStar(3873, 9.764194, 23.774167, 2.98f), // 17Eps Leo
+    SkyMapStar(3905, 9.879389, 26.006944, 3.88f), // 24Mu Leo
+    SkyMapStar(3975, 10.122222, 16.762778, 3.52f), // 30Eta Leo
     SkyMapStar(3982, 10.139528, 11.967222, 1.35f), // 32Alp Leo
+    SkyMapStar(4031, 10.278167, 23.417222, 3.44f), // 36Zet Leo
+    SkyMapStar(4057, 10.332861, 19.841667, 2.61f), // 41Gam1Leo
     SkyMapStar(4295, 11.030694, 56.382500, 2.37f), // 48Bet UMa
     SkyMapStar(4301, 11.062139, 61.750833, 1.79f), // 50Alp UMa
     SkyMapStar(4554, 11.897167, 53.694722, 2.44f), // 64Gam UMa
@@ -53,22 +59,36 @@ private val brightMapStars = listOf(
     SkyMapStar(5459, 14.659972, -60.835278, -0.01f), // Alp1Cen
     SkyMapStar(6134, 16.490111, -26.431944, 0.96f), // 21Alp Sco
     SkyMapStar(7001, 18.615639, 38.783611, 0.03f), // 3Alp Lyr
+    SkyMapStar(7417, 19.512028, 27.959722, 3.08f), // 6Bet1Cyg
+    SkyMapStar(7528, 19.749583, 45.130833, 2.87f), // 18Del Cyg
     SkyMapStar(7557, 19.846389, 8.868333, 0.77f), // 53Alp Aql
+    SkyMapStar(7796, 20.370472, 40.256667, 2.20f), // 37Gam Cyg
     SkyMapStar(7924, 20.690528, 45.280278, 1.25f), // 50Alp Cyg
+    SkyMapStar(7949, 20.770194, 33.970278, 2.46f), // 53Eps Cyg
     SkyMapStar(8728, 22.960861, -29.622222, 1.16f) // 24Alp PsA
 )
 
-// Draw recognizable patterns using catalogue IDs, with no constellation boundary approximation.
-internal val skyMapOutlines = listOf(
-    listOf(21, 168, 264, 403, 542), // Cassiopeia
-    listOf(4301, 4295, 4554, 4660, 4301), // Big Dipper
-    listOf(4660, 4905, 5054, 5191),
-    listOf(1790, 2061, 1948, 2004, 1713, 1852, 1790), // Orion
-    listOf(1852, 1903, 1948),
-    listOf(7001, 7924, 7557, 7001), // Summer Triangle
-    listOf(4730, 4763), // Southern Cross
-    listOf(4656, 4853)
-)
+private val starsById = brightMapStars.associateBy(SkyMapStar::id)
+
+internal fun skyMapStarDirection(id: Int): Spherical = starsById.getValue(id).direction
+
+internal enum class SkyPattern(vararg val outlines: List<Int>) {
+    CASSIOPEIA(listOf(21, 168, 264, 403, 542)),
+    BIG_DIPPER(listOf(4301, 4295, 4554, 4660, 4301), listOf(4660, 4905, 5054, 5191)),
+    ORION(listOf(1790, 2061, 1948, 2004, 1713, 1852, 1790)),
+    ORION_BELT(listOf(1852, 1903, 1948)),
+    SUMMER_TRIANGLE(listOf(7001, 7924, 7557, 7001)),
+    SOUTHERN_CROSS(listOf(4730, 4763), listOf(4656, 4853)),
+    NORTHERN_CROSS(listOf(7924, 7796, 7417), listOf(7528, 7796, 7949)),
+    LEO_SICKLE(listOf(3982, 3975, 4057, 4031, 3905, 3873));
+
+    val centre: Spherical by lazy {
+        val epoch = Time(0.0)
+        // Average unit vectors so a figure crossing 0h has the same centre on both sides of the meridian.
+        val stars = outlines.flatMap { it }.distinct().map { skyMapStarDirection(it).toVector(epoch) }
+        Vector(stars.sumOf { it.x }, stars.sumOf { it.y }, stars.sumOf { it.z }, epoch).toSpherical()
+    }
+}
 
 internal fun skyMapStars(place: PlannerPlace, now: Instant): List<Pair<SkyMapStar, Topocentric>> {
     val time = Time.fromMillisecondsSince1970(now.toEpochMilli())

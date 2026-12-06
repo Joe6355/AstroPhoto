@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -50,21 +50,49 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+internal fun skyMapOffset(projection: FinderProjection, pixelsPerDegree: Float): Offset? {
+    if (projection.distance >= 90) return null
+    val norm = hypot(projection.right, projection.up)
+    if (norm < 1e-6) return Offset.Zero
+    val scale = projection.distance * pixelsPerDegree / norm
+    return Offset((projection.right * scale).toFloat(), (-projection.up * scale).toFloat())
+}
+
+private data class SkyMapSegment(val target: PlannerTarget, val start: Offset, val end: Offset) {
+    fun distanceFrom(point: Offset): Float {
+        val line = end - start
+        val delta = point - start
+        val projection = (delta.x * line.x + delta.y * line.y) / line.getDistanceSquared().coerceAtLeast(1f)
+        return (delta - line * projection.coerceIn(0f, 1f)).getDistance()
+    }
+}
+
 @Composable
-internal fun SkyMapScreen(place: PlannerPlace, now: Instant, onBack: () -> Unit, onAim: (PlannerTarget) -> Unit) {
+internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderCorrection?,
+                          onBack: () -> Unit, onAim: (PlannerTarget) -> Unit) {
     var followPhone by rememberSaveable { mutableStateOf(true) }
     var azimuth by rememberSaveable { mutableDoubleStateOf(0.0) }
     var altitude by rememberSaveable { mutableDoubleStateOf(35.0) }
     val resumed = finderResumed()
-    val reading = rememberFinderAttitude(resumed && followPhone) as? FinderAttitude.Reading
-    val live = followPhone && reading?.reliable == true
+    val attitude = rememberFinderAttitude(resumed && followPhone)
+    val liveRotation = attitude.guideRotation(correction)
     val declination = skyDeclination(place, now)
+    val live = liveRotation != null
+    val heading by rememberUpdatedState(liveRotation?.let { finderHeading(it, declination) })
+    fun stopFollowing() {
+        heading?.let { (az, alt) ->
+            azimuth = az
+            altitude = alt
+        }
+        followPhone = false
+    }
     val turns = if (live) LocalView.current.display?.rotation ?: 0 else 0
-    val orientation = if (live) requireNotNull(reading).rotation else remember(azimuth, altitude) { finderOrientation(azimuth, altitude) }
+    val orientation = liveRotation ?: remember(azimuth, altitude) { finderOrientation(azimuth, altitude) }
     val magneticDeclination = if (live) declination else 0.0
     val stars = remember(place, now) { skyMapStars(place, now).filter { (_, position) -> position.altitude >= 0 } }
     val targets = remember(place, now) { PlannerTarget.entries.map { it to targetPosition(it, place, now) }
         .filter { (_, position) -> position.altitude >= 0 } }
+    val figures = remember { PlannerTarget.entries.filter { it.pattern != null } }
     val accent = MaterialTheme.colorScheme.primary
     val ink = MaterialTheme.colorScheme.onSurface
     Surface(Modifier.fillMaxSize()) {
@@ -74,10 +102,15 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, onBack: () -> Unit,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text("За телефоном", style = MaterialTheme.typography.titleSmall)
-                    Text(if (live) "Коснитесь объекта, чтобы навестись" else "Перетаскивайте карту",
+                    val hint = when {
+                        live && correction != null -> "Перекрестие — направление камеры · по Луне"
+                        live -> "Перекрестие — направление камеры"
+                        else -> "Перетаскивайте карту"
+                    }
+                    Text(hint,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = followPhone, onCheckedChange = { followPhone = it },
+                Switch(checked = followPhone, onCheckedChange = { if (it) followPhone = true else stopFollowing() },
                     modifier = Modifier.semantics { contentDescription = "Карта за телефоном" })
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(MaterialTheme.colorScheme.background)
@@ -88,68 +121,82 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, onBack: () -> Unit,
                 val centre = Offset(width / 2, height / 2)
                 // The short side spans 100° through the centre, with equal radial scale in both axes.
                 val pixelsPerDegree = (minOf(width, height) / 100f).coerceAtLeast(1f)
-                fun point(az: Double, alt: Double): Offset? {
-                    val projected = projectFinderTarget(az, alt, magneticDeclination, orientation, turns)
-                    if (projected.distance >= 90) return null
-                    val norm = hypot(projected.right, projected.up)
-                    if (norm < 1e-6) return centre
-                    val scale = projected.distance * pixelsPerDegree / norm
-                    return centre + Offset((projected.right * scale).toFloat(), (-projected.up * scale).toFloat())
-                }
+                fun point(az: Double, alt: Double): Offset? =
+                    skyMapOffset(projectFinderTarget(az, alt, magneticDeclination, orientation, turns), pixelsPerDegree)
+                        ?.let { centre + it }
 
                 val starPoints = stars.mapNotNull { (star, at) -> point(at.azimuth, at.altitude)?.let { star.id to (star to it) } }.toMap()
                 val targetPoints = targets.mapNotNull { (target, at) -> point(at.azimuth, at.altitude)?.let { target to it } }
                     .filter { (_, position) -> position.x in 0f..width && position.y in 0f..height }
-                val currentTargets by rememberUpdatedState(targetPoints)
-                val currentAim by rememberUpdatedState(onAim)
-                val hitRadius = with(density) { 28.dp.toPx() }
-                Canvas(Modifier.matchParentSize()
-                    .pointerInput(pixelsPerDegree) {
-                        detectDragGestures { change, delta ->
-                            change.consume()
-                            followPhone = false
-                            azimuth = (azimuth - delta.x / pixelsPerDegree).mod(360.0)
-                            altitude = (altitude + delta.y / pixelsPerDegree).coerceIn(-85.0, 85.0)
+                val segments = figures.flatMap { target ->
+                    checkNotNull(target.pattern).outlines.flatMap { outline ->
+                        outline.zipWithNext().mapNotNull { (from, to) ->
+                            val start = starPoints[from]?.second
+                            val end = starPoints[to]?.second
+                            if (start != null && end != null) SkyMapSegment(target, start, end) else null
                         }
                     }
-                    .pointerInput(hitRadius) {
+                }
+                val currentTargets by rememberUpdatedState(targetPoints)
+                val currentSegments by rememberUpdatedState(segments)
+                val currentAim by rememberUpdatedState(onAim)
+                val pointHitRadius = with(density) { 16.dp.toPx() }
+                val lineHitRadius = with(density) { 12.dp.toPx() }
+                Canvas(Modifier.matchParentSize()
+                    .pointerInput(pixelsPerDegree) {
+                        detectDragGestures(onDragStart = { stopFollowing() }) { change, delta ->
+                            change.consume()
+                            azimuth = (azimuth - delta.x / pixelsPerDegree).mod(360.0)
+                            altitude = (altitude + delta.y / pixelsPerDegree).coerceIn(-90.0, 90.0)
+                        }
+                    }
+                    .pointerInput(pointHitRadius, lineHitRadius) {
                         detectTapGestures { tap ->
-                            currentTargets.minByOrNull { (_, position) -> (tap - position).getDistance() }
-                                ?.takeIf { (_, position) -> (tap - position).getDistance() <= hitRadius }
-                                ?.let { (target, _) -> currentAim(target) }
+                            val point = currentTargets.minByOrNull { (_, position) -> (tap - position).getDistanceSquared() }
+                                ?.takeIf { (_, position) -> (tap - position).getDistance() <= pointHitRadius }
+                            val figure = currentSegments.minByOrNull { it.distanceFrom(tap) }
+                                ?.takeIf { it.distanceFrom(tap) <= lineHitRadius }
+                            (point?.first ?: figure?.target)?.let(currentAim)
                         }
                     }) {
                     (0..360 step 10).map { point(it.toDouble(), 0.0) }.zipWithNext().forEach { (a, b) ->
                         if (a != null && b != null) drawLine(ink.copy(alpha = .24f), a, b, 1.dp.toPx())
                     }
-                    skyMapOutlines.forEach { outline ->
-                        outline.zipWithNext().forEach { (from, to) ->
-                            val a = starPoints[from]?.second
-                            val b = starPoints[to]?.second
-                            if (a != null && b != null) drawLine(accent.copy(alpha = .34f), a, b, 1.dp.toPx())
-                        }
+                    segments.forEach { (_, start, end) ->
+                        drawLine(accent.copy(alpha = .5f), start, end, 1.dp.toPx())
                     }
                     starPoints.values.forEach { (star, position) ->
                         drawCircle(ink, (2.55f - star.magnitude * .42f).coerceAtLeast(.9f).dp.toPx(), position)
                     }
-                    targetPoints.forEach { (_, position) -> drawCircle(accent, 5.dp.toPx(), position, style = Stroke(1.3.dp.toPx())) }
+                    targetPoints.forEach { (target, position) ->
+                        val radius = if (target.pattern == null) 5.dp else 7.dp
+                        drawCircle(accent, radius.toPx(), position, style = Stroke(1.3.dp.toPx()))
+                    }
+                    if (live) drawFinderCrosshair(ink)
                 }
-                val labelWidth = with(density) { 136.dp.toPx() }
+                val labelSpace = minOf(maxWidth, 136.dp)
+                val labelWidth = with(density) { labelSpace.toPx() }
                 val labelHeight = with(density) { 44.dp.toPx() }
+                val labelGap = with(density) { 10.dp.toPx() }
                 val drawnLabels = mutableListOf<Offset>()
-                targetPoints.sortedBy { (_, position) -> (position - centre).getDistance() }.forEach { (target, position) ->
-                    val left = (position.x + with(density) { 9.dp.toPx() }).coerceAtMost((width - labelWidth).coerceAtLeast(0f))
+                val labelOrder = compareByDescending<Pair<PlannerTarget, Offset>> { it.first.pattern != null }
+                    .thenBy { (_, position) -> (position - centre).getDistanceSquared() }
+                targetPoints.sortedWith(labelOrder).forEach { (target, position) ->
+                    val toRight = position.x + labelGap + labelWidth <= width || position.x < width / 2
+                    val left = (if (toRight) position.x + labelGap else position.x - labelGap - labelWidth)
+                        .coerceIn(0f, (width - labelWidth).coerceAtLeast(0f))
                     val top = (position.y - labelHeight / 2).coerceIn(0f, (height - labelHeight).coerceAtLeast(0f))
                     if (drawnLabels.none { abs(it.x - left) < labelWidth && abs(it.y - top) < labelHeight }) {
                         drawnLabels += Offset(left, top)
-                        Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.widthIn(max = 136.dp)
-                            .testTag("map-target-${target.name}").heightIn(min = 44.dp)
-                            .clickable(role = Role.Button) { onAim(target) },
-                            contentAlignment = Alignment.CenterStart) {
-                            Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .88f),
-                                shape = MaterialTheme.shapes.small) {
-                                Text(target.label, Modifier.padding(horizontal = 8.dp, vertical = 5.dp), maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                        Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.width(labelSpace),
+                            contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd) {
+                            Box(Modifier.heightIn(min = 44.dp).testTag("map-target-${target.name}")
+                                .clickable(role = Role.Button) { onAim(target) }, contentAlignment = Alignment.Center) {
+                                Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .88f),
+                                    shape = MaterialTheme.shapes.small) {
+                                    Text(target.label, Modifier.padding(horizontal = 8.dp, vertical = 5.dp), maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                                }
                             }
                         }
                     }

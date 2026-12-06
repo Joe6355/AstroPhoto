@@ -308,7 +308,6 @@ private fun AstroPhotoApp(
         if (cameraPermissionGranted || screenAvailableWithoutCamera) {
             when (currentScreen) {
                 AppScreen.Diagnostics -> {
-                    var homeGuide by remember { mutableStateOf<SkyGuide?>(null) }
                     AstroHomeScreen(
                         onOpenCamera = { navigateTo(AppScreen.Camera) },
                         onOpenPlanner = { navigateTo(AppScreen.NightPlanner) },
@@ -327,16 +326,8 @@ private fun AstroPhotoApp(
                         },
                         nativeAdContent = if (nativeAllowed && nativeAdView != null) {
                             { HomeNativeAdCard(nativeAdView) }
-                        } else null,
-                        skyRecommendations = {
-                            HomeSkyRecommendations(plannerPlaces, { navigateTo(AppScreen.NightPlanner) }, { homeGuide = it })
-                        }
+                        } else null
                     )
-                    homeGuide?.let { guide ->
-                        SkyFinderDialog(guide, plannerNow(), cameraPermissionGranted, ::requestCameraPermission,
-                            onBack = { homeGuide = null }, onCamera = { navigation.openGuidedCamera(guide); homeGuide = null },
-                            onCalibrationChanged = { homeGuide = guide.copy(correction = it) })
-                    }
                 }
                 AppScreen.DiagnosticsDetails -> CameraDiagnosticsScreen(
                     onBack = { navigateBack() }

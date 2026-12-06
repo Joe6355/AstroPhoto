@@ -50,8 +50,8 @@ internal enum class PlannerTiming(val title: String, val description: String) {
     PLANET("Время для планеты", "Цель над горизонтом, Солнце под горизонтом");
 }
 
-// Fixed targets use SIMBAD ICRS/J2000 positions or a framing centre between their stars.
-internal enum class PlannerTarget(val label: String, private val direction: Spherical?, val body: Body? = null) {
+internal enum class PlannerTarget(val label: String, private val direction: Spherical?, val body: Body? = null,
+                                  val pattern: SkyPattern? = null) {
     MOON("Луна", Body.Moon),
     PLEIADES("Плеяды", 3 + 46 / 60.0 + 24.2 / 3600.0, 24 + 6 / 60.0 + 50 / 3600.0),
     ORION("Туманность Ориона", 5 + 35 / 60.0 + 16.8 / 3600.0, -(5 + 23 / 60.0 + 15 / 3600.0)),
@@ -60,17 +60,45 @@ internal enum class PlannerTarget(val label: String, private val direction: Sphe
     VENUS("Венера", Body.Venus),
     MARS("Марс", Body.Mars),
     SATURN("Сатурн", Body.Saturn),
-    ORION_BELT("Пояс Ориона", 5.603559, -1.201919), // Alnilam
-    BIG_DIPPER("Большой Ковш", 12.257100, 57.032617), // Megrez
-    CASSIOPEIA("Кассиопея", 0.945148, 60.716740), // Gamma Cassiopeiae
-    POLARIS("Полярная звезда", 2.530304, 89.264109),
-    SUMMER_TRIANGLE("Летний треугольник", 19.699927, 31.684676),
+    ORION_BELT("Пояс Ориона", SkyPattern.ORION_BELT),
+    BIG_DIPPER("Большой Ковш", SkyPattern.BIG_DIPPER),
+    CASSIOPEIA("Кассиопея", SkyPattern.CASSIOPEIA),
+    POLARIS("Полярная звезда", 424),
+    SUMMER_TRIANGLE("Летний треугольник", SkyPattern.SUMMER_TRIANGLE),
     DOUBLE_CLUSTER("Двойное скопление Персея", 2.343425, 57.142487), // NGC 869 and NGC 884
     HYADES("Гиады", 4.496472, 16.948056),
-    BEEHIVE("Скопление Ясли", 8.670278, 19.621111);
+    BEEHIVE("Скопление Ясли", 8.670278, 19.621111),
+    ORION_CONSTELLATION("Орион", SkyPattern.ORION),
+    NORTHERN_CROSS("Северный Крест", SkyPattern.NORTHERN_CROSS),
+    SOUTHERN_CROSS("Южный Крест", SkyPattern.SOUTHERN_CROSS),
+    LEO_SICKLE("Серп Льва", SkyPattern.LEO_SICKLE),
+    ALPHA_PERSEI_CLUSTER("Скопление Альфы Персея", 51.617 / 15, 48.975), // Melotte 20
+    COMA_CLUSTER("Скопление Волос Вероники", 186.014 / 15, 25.652), // Melotte 111
+    PTOLEMY_CLUSTER("Скопление Птолемея", 17.896472, -34.841111), // M7
+    SIRIUS("Сириус", 2491),
+    VEGA("Вега", 7001),
+    CAPELLA("Капелла", 1708),
+    ALDEBARAN("Альдебаран", 1457),
+    BETELGEUSE("Бетельгейзе", 2061),
+    RIGEL("Ригель", 1713),
+    ARCTURUS("Арктур", 5340),
+    DENEB("Денеб", 7924),
+    ALTAIR("Альтаир", 7557),
+    REGULUS("Регул", 3982),
+    PROCYON("Процион", 2943),
+    ANTARES("Антарес", 6134),
+    FOMALHAUT("Фомальгаут", 8728),
+    CANOPUS("Канопус", 2326),
+    ACHERNAR("Ахернар", 472),
+    ALPHA_CENTAURI("Альфа Центавра", 5459),
+    SPICA("Спика", 5056),
+    POLLUX("Поллукс", 2990),
+    CASTOR("Кастор", 2891);
 
     constructor(label: String, raHours: Double, decDegrees: Double) : this(label, Spherical(decDegrees, 15 * raHours, 1.0))
     constructor(label: String, body: Body) : this(label, null, body)
+    constructor(label: String, starId: Int) : this(label, skyMapStarDirection(starId))
+    constructor(label: String, pattern: SkyPattern) : this(label, pattern.centre, pattern = pattern)
 
     val timing get() = when (body) {
         null -> PlannerTiming.DARK_SKY

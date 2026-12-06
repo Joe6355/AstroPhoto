@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -70,13 +71,15 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     }
     val now = plannerNow()
     var calibration by remember(place) { mutableStateOf<FinderCorrection?>(null) }
+    val mapState = rememberSaveableStateHolder()
     val aimAt = { selected: PlannerTarget ->
         target = selected
-        showingMap = false
         finding = true
     }
-    if (showingMap) {
-        SkyMapScreen(place, now, onBack = { showingMap = false }, onAim = aimAt)
+    if (showingMap && !finding) {
+        mapState.SaveableStateProvider("sky-map") {
+            SkyMapScreen(place, now, calibration, onBack = { showingMap = false }, onAim = aimAt)
+        }
         BackHandler { showingMap = false }
         return
     }

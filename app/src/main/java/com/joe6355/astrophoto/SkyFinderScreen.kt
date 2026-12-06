@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -93,9 +94,7 @@ private fun finderAim(guide: SkyGuide, now: Instant, resumed: Boolean): FinderAi
     val declination = skyDeclination(place, now)
     val attitude = rememberFinderAttitude(resumed && position.altitude >= 0)
     val displayTurns = LocalView.current.display?.rotation ?: 0
-    val reading = attitude as? FinderAttitude.Reading
-    val projected = reading?.takeIf { it.reliable || correction != null }?.let {
-        val rotation = correction?.applyTo(it.rotation) ?: it.rotation
+    val projected = attitude.guideRotation(correction)?.let { rotation ->
         projectFinderTarget(position.azimuth, position.altitude, declination, rotation, displayTurns)
     }
     return FinderAim(position, attitude, projected, displayTurns, declination)
@@ -245,6 +244,18 @@ internal fun CaptureSkyMarker(guide: SkyGuide, frame: State<FinderFrame?>, modif
     }
 }
 
+internal fun DrawScope.drawFinderCrosshair(ink: Color) {
+    val outline = Color.Black.copy(alpha = .85f)
+    val gap = 6.dp.toPx()
+    val arm = 16.dp.toPx()
+    for (axis in listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f))) {
+        val start = center + axis * gap
+        val end = center + axis * arm
+        drawLine(outline, start, end, 4.dp.toPx(), StrokeCap.Round)
+        drawLine(ink, start, end, 1.8.dp.toPx(), StrokeCap.Round)
+    }
+}
+
 @Composable
 private fun FinderReticle(target: FinderProjection?, optics: FinderOptics?, displayTurns: Int, modifier: Modifier,
                           keepArrowNearCenter: Boolean = false) {
@@ -252,15 +263,7 @@ private fun FinderReticle(target: FinderProjection?, optics: FinderOptics?, disp
     Canvas(modifier) {
         val dark = Color.Black.copy(alpha = .85f)
         val aligned = target?.centered == true
-        val ink = if (aligned) accent else Color.White
-        val gap = 6.dp.toPx()
-        val arm = 16.dp.toPx()
-        for (axis in listOf(Offset(1f,0f), Offset(-1f,0f), Offset(0f,1f), Offset(0f,-1f))) {
-            val start = center + axis * gap
-            val end = center + axis * arm
-            drawLine(dark, start, end, 4.dp.toPx(), StrokeCap.Round)
-            drawLine(ink, start, end, 1.8.dp.toPx(), StrokeCap.Round)
-        }
+        drawFinderCrosshair(if (aligned) accent else Color.White)
         if (target == null) return@Canvas
         val margin = 24.dp.toPx()
         val limitX = center.x - margin

@@ -92,6 +92,12 @@ internal fun finderOrientation(azimuth: Double, altitude: Double): FloatArray {
     )
 }
 
+internal fun finderHeading(rotation: FloatArray, declination: Double): Pair<Double, Double> {
+    val azimuth = Math.toDegrees(atan2(-rotation[2].toDouble(), -rotation[5].toDouble())) + declination
+    val altitude = Math.toDegrees(asin(-rotation[8].toDouble().coerceIn(-1.0, 1.0)))
+    return azimuth.mod(360.0) to altitude
+}
+
 /** Android's rotation matrix maps device X/Y/Z to magnetic east/north/up. The rear camera faces -Z. */
 internal fun projectFinderTarget(azimuth: Double, altitude: Double, declination: Double,
                                  rotation: FloatArray, displayQuarterTurns: Int): FinderProjection {
@@ -134,6 +140,12 @@ internal sealed interface FinderAttitude {
     data object Waiting : FinderAttitude
     data object Unavailable : FinderAttitude
     class Reading(val rotation: FloatArray, val reliable: Boolean) : FinderAttitude
+}
+
+internal fun FinderAttitude.guideRotation(correction: FinderCorrection?): FloatArray? {
+    val reading = this as? FinderAttitude.Reading ?: return null
+    if (!reading.reliable && correction == null) return null
+    return correction?.applyTo(reading.rotation) ?: reading.rotation
 }
 
 /** Subscribe only while the finder is visible. Game rotation lacks an absolute north reference. */

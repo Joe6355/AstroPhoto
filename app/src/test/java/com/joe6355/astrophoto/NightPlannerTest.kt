@@ -6,8 +6,11 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.LocalTime
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 class NightPlannerTest {
     private val yekaterinburg = plannerCities.first()
@@ -80,30 +83,34 @@ class NightPlannerTest {
         }
     }
 
-    @Test fun recommendationsReturnThreeDifferentTargetsFromExistingWindows() {
-        val now = Instant.parse("2026-12-03T18:00:00Z")
-        val rows = recommendSkyTargets(yekaterinburg, now)
-        assertEquals(3, rows.size)
-        assertEquals(3, rows.map { it.target }.distinct().size)
-        assertTrue(rows.first().suitableNow)
-        assertFalse(rows.dropWhile { it.suitableNow }.any { it.suitableNow })
-        for (row in rows) {
-            assertTrue(row.bestAt in NightInterval(now, now.plusSeconds(86_400)))
-            assertTrue(row.bestAltitude >= 20.0)
-            val local = row.bestAt.atZone(yekaterinburg.zone)
-            val night = local.toLocalDate().minusDays(if (local.toLocalTime() < LocalTime.NOON) 1 else 0)
-            assertTrue(calculatePlannerNight(night, yekaterinburg, row.target).windows.any { row.bestAt in it })
+    @Test fun mapStarsAndPatternCentresMatchTheirFinderDirections() {
+        val instant = Instant.parse("2026-12-03T18:00:00Z")
+        val stars = skyMapStars(yekaterinburg, instant)
+        val positions = stars.associate { (star, position) -> star.id to position }
+        assertEquals(stars.size, positions.size)
+        assertEquals(yekaterinburg.latitude, positions.getValue(424).altitude, 1.0)
+        assertTrue(positions.getValue(4730).altitude < 0)
+        for ((target, id) in listOf(PlannerTarget.SIRIUS to 2491, PlannerTarget.VEGA to 7001, PlannerTarget.POLARIS to 424)) {
+            val actual = targetPosition(target, yekaterinburg, instant)
+            assertEquals(positions.getValue(id).azimuth, actual.azimuth, 1e-8)
+            assertEquals(positions.getValue(id).altitude, actual.altitude, 1e-8)
         }
-    }
-
-    @Test fun mapIncludesBothHemispheresAndEveryPatternEndpoint() {
-        val stars = skyMapStars(yekaterinburg, Instant.parse("2026-12-03T18:00:00Z"))
-        val ids = stars.map { it.first.id }.toSet()
-        assertEquals(stars.size, ids.size)
-        assertTrue(ids.containsAll(skyMapOutlines.flatten()))
-        val polaris = stars.single { it.first.id == 424 }.second
-        assertEquals(yekaterinburg.latitude, polaris.altitude, 1.0)
-        assertTrue(stars.single { it.first.id == 4730 }.second.altitude < 0)
+        val figures = PlannerTarget.entries.mapNotNull { target -> target.pattern?.let { it to target } }.toMap()
+        assertEquals(SkyPattern.entries.toSet(), figures.keys)
+        for ((figure, target) in figures) {
+            val starsInFigure = figure.outlines.flatMap { it }.distinct().map(positions::getValue)
+            val unitVectors = starsInFigure.map {
+                val az = Math.toRadians(it.azimuth)
+                val alt = Math.toRadians(it.altitude)
+                Triple(sin(az) * cos(alt), cos(az) * cos(alt), sin(alt))
+            }
+            val east = unitVectors.sumOf { it.first }
+            val north = unitVectors.sumOf { it.second }
+            val up = unitVectors.sumOf { it.third }
+            val actual = targetPosition(target, yekaterinburg, instant)
+            assertEquals(target.label, Math.toDegrees(atan2(east, north)).mod(360.0), actual.azimuth, 1e-8)
+            assertEquals(target.label, Math.toDegrees(atan2(up, hypot(east, north))), actual.altitude, 1e-8)
+        }
     }
 
     @Test fun whiteNightsAndCircumpolarTargetsHaveExplicitOutcomes() {
