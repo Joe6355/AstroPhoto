@@ -1189,97 +1189,94 @@ internal fun CameraScreen(
             }
         }
 
-        Surface(
+        Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .safeDrawingPadding()
-                .padding(start = 12.dp, top = 12.dp, end = 12.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = MaterialTheme.shapes.small
+                .padding(top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .padding(end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = ::handleBack) {
-                        Text("Назад", color = MaterialTheme.colorScheme.onSurface)
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Съёмка",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = when {
-                                seriesRunning -> "Кадр $seriesCurrentFrame из $seriesFrameCount"
-                                darkFramesRunning -> "Dark $darkFramesCurrent из $darkFramesCount"
-                                isCapturing -> captureStatus ?: "Съёмка…"
-                                skyGuide != null -> skyGuide.target.label
-                                else -> "${formatExposure(exposureTimeNs)} · ISO $iso"
-                            },
-                            modifier = if (skyGuide != null) Modifier.testTag("camera-guide-title") else Modifier,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (skyGuide != null && showSkyMarker) IconButton(onClick = onHideSkyMarker, enabled = !testShotRunning,
-                        modifier = Modifier.semantics { contentDescription = "Убрать метку" }) {
-                        Text("×", style = MaterialTheme.typography.titleLarge)
-                    }
-                }
-                if (activeGuide != null && showSkyMarker && capabilities?.supportsJpegCapture == true) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = ::alignGuideFromTestShot, enabled = !captureBusy && finderFrame.value != null,
-                            modifier = Modifier.testTag("camera-star-frame-alignment")) {
-                            Text("Уточнить по кадру")
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = MaterialTheme.shapes.small
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = ::handleBack) {
+                            Text("Назад", color = MaterialTheme.colorScheme.onSurface)
                         }
-                        starAlignmentStatus?.let {
-                            Text(it, Modifier.weight(1f).testTag("camera-star-frame-status"),
-                                style = MaterialTheme.typography.bodySmall)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Съёмка",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when {
+                                    seriesRunning -> "Кадр $seriesCurrentFrame из $seriesFrameCount"
+                                    darkFramesRunning -> "Dark $darkFramesCurrent из $darkFramesCount"
+                                    isCapturing -> captureStatus ?: "Съёмка…"
+                                    skyGuide != null -> skyGuide.target.label
+                                    else -> "${formatExposure(exposureTimeNs)} · ISO $iso"
+                                },
+                                modifier = if (skyGuide != null) Modifier.testTag("camera-guide-title") else Modifier,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (skyGuide != null && showSkyMarker) IconButton(onClick = onHideSkyMarker, enabled = !testShotRunning,
+                            modifier = Modifier.semantics { contentDescription = "Убрать метку" }) {
+                            Text("×", style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                    if (activeGuide != null && showSkyMarker && capabilities?.supportsJpegCapture == true) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = ::alignGuideFromTestShot, enabled = !captureBusy && finderFrame.value != null,
+                                modifier = Modifier.testTag("camera-star-frame-alignment")) {
+                                Text("Уточнить по кадру")
+                            }
+                            starAlignmentStatus?.let {
+                                Text(it, Modifier.weight(1f).testTag("camera-star-frame-status"),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
             }
-        }
 
-        errorMessage?.let { message ->
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .safeDrawingPadding()
-                    .padding(top = 76.dp, start = 20.dp, end = 20.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = MaterialTheme.shapes.medium
-            ) {
-                Text(
-                    text = message,
-                    modifier = Modifier.padding(12.dp),
-                    color = MaterialTheme.colorScheme.onErrorContainer
+            errorMessage?.let { message ->
+                Surface(
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 20.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Text(
+                        text = message,
+                        modifier = Modifier.padding(12.dp),
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
+            if (histogramEnabled || histogramError != null) {
+                HistogramOverlay(
+                    analysis = liveExposureAnalysis,
+                    error = histogramError,
+                    expanded = histogramExpanded,
+                    onToggleExpanded = { histogramExpanded = !histogramExpanded },
+                    modifier = Modifier.padding(start = 12.dp)
                 )
             }
-        }
-        if (histogramEnabled || histogramError != null) {
-            HistogramOverlay(
-                analysis = liveExposureAnalysis,
-                error = histogramError,
-                expanded = histogramExpanded,
-                onToggleExpanded = {
-                    histogramExpanded = !histogramExpanded
-                },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .safeDrawingPadding()
-                    .padding(top = 76.dp, start = 12.dp)
-            )
         }
 
         val panelSummary = buildString {
