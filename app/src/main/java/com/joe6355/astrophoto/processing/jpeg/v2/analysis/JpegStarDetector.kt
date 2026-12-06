@@ -36,6 +36,7 @@ class JpegStarDetector {
         val samplingStep = maxOf(1, minOf(image.width, image.height) / 800)
         var y = 0
         while (y < image.height) {
+            checkCancelled?.invoke()
             var x = 0
             while (x < image.width) {
                 if (mask.contains(x, y)) {
@@ -56,7 +57,7 @@ class JpegStarDetector {
         val threshold = background + maxOf(6f, noise * 2.6f)
         val cellColumns = (image.width + BACKGROUND_CELL_SIZE - 1) / BACKGROUND_CELL_SIZE
         val localBackgrounds = if (useLocalBackground) {
-            backgroundCells(image, mask, background, noise)
+            backgroundCells(image, mask, background, noise, checkCancelled)
         } else null
         // At analysis resolution a real faint PSF can span only a few code values.
         // Keep the local noise and shape requirements; a global six-value floor
@@ -124,11 +125,13 @@ class JpegStarDetector {
         image: ArgbPixelImage,
         mask: SkyMask,
         globalBackground: Float,
-        globalNoise: Float
+        globalNoise: Float,
+        checkCancelled: (() -> Unit)?
     ): Array<BackgroundCell> {
         val columns = (image.width + BACKGROUND_CELL_SIZE - 1) / BACKGROUND_CELL_SIZE
         val rows = (image.height + BACKGROUND_CELL_SIZE - 1) / BACKGROUND_CELL_SIZE
         return Array(columns * rows) { index ->
+            checkCancelled?.invoke()
             val left = index % columns * BACKGROUND_CELL_SIZE
             val top = index / columns * BACKGROUND_CELL_SIZE
             val histogram = IntArray(256)

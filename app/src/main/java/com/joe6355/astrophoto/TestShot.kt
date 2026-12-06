@@ -44,7 +44,7 @@ import java.util.Locale
 import com.joe6355.astrophoto.ui.theme.AstroColors
 import kotlin.math.abs
 
-private const val STAR_FRAME_ANALYSIS_BUDGET_MS = 8_000L
+private const val STAR_FRAME_ANALYSIS_BUDGET_MS = 20_000L
 
 enum class TestShotStatus(val title: String) {
     TOO_DARK("Слишком тёмный"),
