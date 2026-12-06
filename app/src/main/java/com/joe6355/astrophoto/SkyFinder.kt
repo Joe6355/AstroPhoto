@@ -6,7 +6,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import kotlin.math.*
 
-internal data class SkyGuide(val place: PlannerPlace, val target: PlannerTarget)
+internal data class SkyGuide(val place: PlannerPlace, val target: PlannerTarget, val correction: FinderCorrection? = null)
 
 internal data class FinderFrame(val optics: FinderOptics?)
 
@@ -44,14 +44,58 @@ internal fun finderOptics(focalMm: Double, cropWidthMm: Double, cropHeightMm: Do
     return FinderOptics(focalMm * width / streamWidthMm, focalMm * height / streamHeightMm, width, height, sensorTurns)
 }
 
+private fun horizontalVector(azimuth: Double, altitude: Double): DoubleArray {
+    val az = Math.toRadians(azimuth)
+    val alt = Math.toRadians(altitude)
+    return doubleArrayOf(cos(alt) * sin(az), cos(alt) * cos(az), sin(alt))
+}
+
+/** One reference fixes the pointing direction. The shortest rotation avoids inventing a roll correction. */
+internal class FinderCorrection private constructor(private val rotation: DoubleArray) {
+    fun applyTo(orientation: FloatArray) = FloatArray(9) { i ->
+        val row = i / 3 * 3
+        val column = i % 3
+        (rotation[row] * orientation[column] + rotation[row + 1] * orientation[column + 3] +
+            rotation[row + 2] * orientation[column + 6]).toFloat()
+    }
+
+    companion object {
+        fun fromMoon(orientation: FloatArray, azimuth: Double, altitude: Double, declination: Double): FinderCorrection? {
+            val moon = horizontalVector(azimuth - declination, altitude)
+            val (east, north, up) = moon
+            val x = -orientation[2].toDouble()
+            val y = -orientation[5].toDouble()
+            val z = -orientation[8].toDouble()
+            val dot = (x * east + y * north + z * up).coerceIn(-1.0, 1.0)
+            if (!dot.isFinite() || dot < cos(Math.toRadians(35.0))) return null
+            val a = y * up - z * north
+            val b = z * east - x * up
+            val c = x * north - y * east
+            val k = 1 / (1 + dot)
+            return FinderCorrection(doubleArrayOf(
+                1 - (b * b + c * c) * k, -c + a * b * k, b + a * c * k,
+                c + a * b * k, 1 - (a * a + c * c) * k, -a + b * c * k,
+                -b + a * c * k, a + b * c * k, 1 - (a * a + b * b) * k
+            ))
+        }
+    }
+}
+
+/** Device orientation for the map's manual mode, with its top edge up and the given true heading. */
+internal fun finderOrientation(azimuth: Double, altitude: Double): FloatArray {
+    val az = Math.toRadians(azimuth)
+    val alt = Math.toRadians(altitude)
+    return floatArrayOf(
+        cos(az).toFloat(), (-sin(az) * sin(alt)).toFloat(), (-sin(az) * cos(alt)).toFloat(),
+        (-sin(az)).toFloat(), (-cos(az) * sin(alt)).toFloat(), (-cos(az) * cos(alt)).toFloat(),
+        0f, cos(alt).toFloat(), (-sin(alt)).toFloat()
+    )
+}
+
 /** Android's rotation matrix maps device X/Y/Z to magnetic east/north/up. The rear camera faces -Z. */
 internal fun projectFinderTarget(azimuth: Double, altitude: Double, declination: Double,
                                  rotation: FloatArray, displayQuarterTurns: Int): FinderProjection {
-    val az = Math.toRadians(azimuth - declination)
-    val alt = Math.toRadians(altitude)
-    val east = cos(alt) * sin(az)
-    val north = cos(alt) * cos(az)
-    val zenith = sin(alt)
+    val (east, north, zenith) = horizontalVector(azimuth - declination, altitude)
     fun deviceAxis(axis: Int) = rotation[axis] * east + rotation[axis + 3] * north + rotation[axis + 6] * zenith
     val x = deviceAxis(0)
     val y = deviceAxis(1)

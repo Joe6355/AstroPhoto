@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +104,8 @@ data class SessionSummary(
 ) {
     val lightFrames: Int get() = lightsJpeg
     val darkFrames: Int get() = darksJpeg
+    internal val skyTargetId: String? get() = infoContent.sessionInfoValue("skyTarget").takeIf { it.isNotEmpty() }
+    internal val skyTarget: PlannerTarget? get() = skyTargetId?.let { id -> PlannerTarget.entries.find { it.name == id } }
 
     fun toShootingSession(): ShootingSession = ShootingSession(
         sessionName = sessionName,
@@ -117,7 +120,8 @@ data class SessionSummary(
         darkFrames = darkFrames,
         testShots = infoContent.sessionInfoInt("testShots"),
         lastTestShotStatus = infoContent.sessionInfoValue("lastTestShotStatus"),
-        lastTestShotAtMillis = 0L
+        lastTestShotAtMillis = 0L,
+        skyTargetId = skyTargetId
     )
 }
 
@@ -393,6 +397,8 @@ fun SessionsScreen(
     var activeFolder by remember { mutableStateOf(sessionStore.load()?.folderName) }
     var loading by remember { mutableStateOf(true) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var selectedTarget by rememberSaveable { mutableStateOf<PlannerTarget?>(null) }
+    var showTargets by remember { mutableStateOf(false) }
     val mediaReadPermissions = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
             Manifest.permission.READ_MEDIA_IMAGES,
@@ -429,6 +435,13 @@ fun SessionsScreen(
         loading = false
     }
 
+    val journalTargets = remember(sessions) {
+        sessions.asSequence().filter { it.lightFrames > 0 }.mapNotNull { it.skyTarget }.distinct().sortedBy { it.label }.toList()
+    }
+    val visibleSessions = remember(sessions, selectedTarget) {
+        if (selectedTarget == null) sessions else sessions.filter { it.lightFrames > 0 && it.skyTarget == selectedTarget }
+    }
+
     AstroScaffold(title = "Ваши съёмки", onBack = onBack) {
         Column(
             modifier = Modifier
@@ -445,6 +458,21 @@ fun SessionsScreen(
                     AstroColors.Success
                 }
             )
+        }
+        if (mediaReadGranted && !loading && (journalTargets.isNotEmpty() || selectedTarget != null)) {
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                AstroSecondaryButton(selectedTarget?.let { "${it.label} ▾" } ?: "Журнал объектов ▾", { showTargets = true },
+                    Modifier.fillMaxWidth().testTag("session-target-filter"))
+                DropdownMenu(expanded = showTargets, onDismissRequest = { showTargets = false }) {
+                    (listOf(null) + journalTargets).forEach { target ->
+                        DropdownMenuItem(text = { Text(target?.label ?: "Все съёмки") }, onClick = {
+                            selectedTarget = target
+                            showTargets = false
+                            if (visibleSessions.isNotEmpty()) listState.requestScrollToItem(0)
+                        })
+                    }
+                }
+            }
         }
 
         when {
@@ -477,10 +505,11 @@ fun SessionsScreen(
                 }
             }
 
-            sessions.isEmpty() -> {
+            visibleSessions.isEmpty() -> {
                 AstroEmptyState(
-                    title = "Съёмок пока нет",
-                    message = "Начните серию во вкладке «Камера» — кадры появятся здесь",
+                    title = if (selectedTarget == null) "Съёмок пока нет" else "Для этой цели снимков пока нет",
+                    message = if (selectedTarget == null) "Начните серию во вкладке «Камера» — кадры появятся здесь"
+                        else "Выберите другую цель или откройте все съёмки.",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -492,7 +521,7 @@ fun SessionsScreen(
                     contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(AstroSpacing.Md)
                 ) {
-                    items(sessions, key = { it.folderName }) { session ->
+                    items(visibleSessions, key = { it.folderName }) { session ->
                         SessionSummaryCard(
                             session = session,
                             active = session.folderName == activeFolder,
@@ -545,6 +574,9 @@ internal fun SessionSummaryCard(
                 if (active) {
                     Text("Активная", color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelMedium)
+                }
+                session.skyTarget?.let {
+                    Text(it.label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                 }
             Text(
                 text = formatSessionDate(session.createdAtMillis),
@@ -977,6 +1009,10 @@ fun SessionDetailsScreen(
                     modifier = Modifier.padding(horizontal = AstroSpacing.Lg),
                     color = AstroColors.Success
                 )
+            }
+            currentSummary.skyTarget?.let { target ->
+                Text("Объект · ${target.label}", Modifier.padding(horizontal = AstroSpacing.Lg).testTag("session-sky-object"),
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             }
         }
         item {

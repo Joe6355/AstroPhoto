@@ -16,6 +16,22 @@ class SessionInfoStoreTest {
         assertEquals(listOf("Session_1"), second.folders())
     }
 
+    @Test fun guidedCaptureKeepsOtherAndLegacySessionsSeparate() {
+        val summary = SessionSummary("Session_old", "Старое имя", "Pictures/AstroPhoto/Session_old/",
+            0L, 3, 1, 0L, "note: старая сессия\n")
+        val old = summary.toShootingSession()
+        assertNull(summary.skyTarget)
+        assertFalse(old.matchesSkyTarget(PlannerTarget.MOON))
+        assertTrue(old.matchesSkyTarget(null))
+        val tagged = summary.copy(infoContent = summary.infoContent + "skyTarget: MOON\n")
+        assertEquals(PlannerTarget.MOON, tagged.skyTarget)
+        assertTrue(tagged.toShootingSession().matchesSkyTarget(PlannerTarget.MOON))
+        assertFalse(tagged.toShootingSession().matchesSkyTarget(PlannerTarget.PLEIADES))
+        val future = tagged.copy(infoContent = "skyTarget: NEW_OBJECT\n")
+        assertNull(future.skyTarget)
+        assertEquals("NEW_OBJECT", future.toShootingSession().skyTargetId)
+    }
+
     @Test fun failedUpdateRetainsPreviousCommittedContents() {
         val store = SessionInfoStore(files.root)
         store.update("Session_1") { "original" }

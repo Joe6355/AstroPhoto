@@ -16,8 +16,11 @@ data class ShootingSession(
     val darkFrames: Int = 0,
     val testShots: Int = 0,
     val lastTestShotStatus: String = "",
-    val lastTestShotAtMillis: Long = 0L
-)
+    val lastTestShotAtMillis: Long = 0L,
+    val skyTargetId: String? = null
+) {
+    internal fun matchesSkyTarget(target: PlannerTarget?) = target == null || skyTargetId == target.name
+}
 
 data class SessionCaptureMetadata(
     val cameraId: String,
@@ -46,11 +49,12 @@ class ShootingSessionStore(private val context: Context) {
             lastTestShotStatus =
                 preferences.getString("last_test_shot_status", "") ?: "",
             lastTestShotAtMillis =
-                preferences.getLong("last_test_shot_at", 0L)
+                preferences.getLong("last_test_shot_at", 0L),
+            skyTargetId = preferences.getString("sky_target", null)
         )
     }
 
-    fun create(name: String, note: String): ShootingSession {
+    fun create(name: String, note: String, skyTargetId: String? = null): ShootingSession {
         val now = System.currentTimeMillis()
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(now))
         val safeName = sanitizeName(name)
@@ -64,7 +68,8 @@ class ShootingSessionStore(private val context: Context) {
             sessionName = displayName,
             folderName = folderName,
             createdAtMillis = now,
-            note = note.trim().take(300)
+            note = note.trim().take(300),
+            skyTargetId = skyTargetId
         ).also(::save)
     }
 
@@ -79,6 +84,7 @@ class ShootingSessionStore(private val context: Context) {
                 .putInt("test_shots", session.testShots)
                 .putString("last_test_shot_status", session.lastTestShotStatus)
                 .putLong("last_test_shot_at", session.lastTestShotAtMillis)
+                .putString("sky_target", session.skyTargetId)
             }
     }
 
@@ -100,6 +106,7 @@ class ShootingSessionStore(private val context: Context) {
     ): Result<Unit> = runCatching {
         val content = buildString {
             appendLine("sessionName: ${session.sessionName}")
+            session.skyTargetId?.let { appendLine("skyTarget: $it") }
             appendLine("createdAtMillis: ${session.createdAtMillis}")
             appendLine(
                 "createdAt: ${

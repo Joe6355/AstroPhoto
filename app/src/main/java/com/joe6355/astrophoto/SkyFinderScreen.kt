@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.joe6355.astrophoto.ui.*
@@ -36,7 +38,7 @@ import kotlinx.coroutines.delay
 private val finderClock = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
-private fun finderResumed(): Boolean {
+internal fun finderResumed(): Boolean {
     val context = LocalContext.current
     val lifecycle = remember(context) { context.findComponentActivity()?.lifecycle }
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle?.currentState == Lifecycle.State.RESUMED) }
@@ -48,9 +50,10 @@ private fun finderResumed(): Boolean {
     return resumed
 }
 
-private data class FinderAim(val position: Topocentric, val attitude: FinderAttitude, val projection: FinderProjection?, val displayTurns: Int) {
+private data class FinderAim(val position: Topocentric, val attitude: FinderAttitude, val projection: FinderProjection?,
+                             val displayTurns: Int, val declination: Double) {
     val above get() = position.altitude >= 0
-    val needsCalibration get() = (attitude as? FinderAttitude.Reading)?.reliable == false
+    val needsCalibration get() = projection == null && (attitude as? FinderAttitude.Reading)?.reliable == false
     val status get() = when {
         !above -> "Цель сейчас под горизонтом"
         attitude === FinderAttitude.Unavailable -> "Компас недоступен"
@@ -60,38 +63,56 @@ private data class FinderAim(val position: Topocentric, val attitude: FinderAtti
 }
 
 @Composable
-private fun finderAim(guide: SkyGuide, now: Instant, resumed: Boolean): FinderAim {
+internal fun skyDeclination(place: PlannerPlace, now: Instant): Double = remember(place, now.atZone(place.zone).toLocalDate()) {
+    GeomagneticField(place.latitude.toFloat(), place.longitude.toFloat(), 0f, now.toEpochMilli()).declination.toDouble()
+}
+
+@Composable
+internal fun rememberFinderAttitude(active: Boolean): FinderAttitude {
     val context = LocalContext.current
-    val (place, target) = guide
-    val position = remember(guide, now) { targetPosition(target, place, now) }
-    val declination = remember(place, now.atZone(place.zone).toLocalDate()) {
-        GeomagneticField(place.latitude.toFloat(), place.longitude.toFloat(), 0f, now.toEpochMilli()).declination.toDouble()
-    }
-    val above = position.altitude >= 0
-    var attitude by remember(above, resumed) { mutableStateOf<FinderAttitude>(FinderAttitude.Waiting) }
-    DisposableEffect(context, above, resumed) {
+    var attitude by remember(active) { mutableStateOf<FinderAttitude>(FinderAttitude.Waiting) }
+    DisposableEffect(context, active) {
         val manager = context.getSystemService(SensorManager::class.java)
-        val stop = if (resumed && above && manager != null) listenToFinder(manager) { attitude = it } else null
+        val stop = if (active && manager != null) listenToFinder(manager) { attitude = it } else null
         if (manager == null) attitude = FinderAttitude.Unavailable
         onDispose { stop?.invoke() }
     }
-    LaunchedEffect(above, resumed, attitude === FinderAttitude.Waiting) {
-        if (above && resumed && attitude === FinderAttitude.Waiting) {
+    LaunchedEffect(active, attitude === FinderAttitude.Waiting) {
+        if (active && attitude === FinderAttitude.Waiting) {
             delay(5_000)
             if (attitude === FinderAttitude.Waiting) attitude = FinderAttitude.Unavailable
         }
     }
-    val displayTurns = LocalView.current.display?.rotation ?: 0
-    val reading = attitude as? FinderAttitude.Reading
-    val projected = reading?.takeIf { it.reliable }?.let {
-        projectFinderTarget(position.azimuth, position.altitude, declination, it.rotation, displayTurns)
-    }
-    return FinderAim(position, attitude, projected, displayTurns)
+    return attitude
 }
 
 @Composable
-internal fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boolean,
-                             requestCamera: () -> Unit, onBack: () -> Unit, onCamera: () -> Unit) {
+private fun finderAim(guide: SkyGuide, now: Instant, resumed: Boolean): FinderAim {
+    val (place, target, correction) = guide
+    val position = remember(place, target, now) { targetPosition(target, place, now) }
+    val declination = skyDeclination(place, now)
+    val attitude = rememberFinderAttitude(resumed && position.altitude >= 0)
+    val displayTurns = LocalView.current.display?.rotation ?: 0
+    val reading = attitude as? FinderAttitude.Reading
+    val projected = reading?.takeIf { it.reliable || correction != null }?.let {
+        val rotation = correction?.applyTo(it.rotation) ?: it.rotation
+        projectFinderTarget(position.azimuth, position.altitude, declination, rotation, displayTurns)
+    }
+    return FinderAim(position, attitude, projected, displayTurns, declination)
+}
+
+@Composable
+internal fun SkyFinderDialog(guide: SkyGuide, now: Instant, cameraPermission: Boolean, requestCamera: () -> Unit,
+                             onBack: () -> Unit, onCamera: () -> Unit, onCalibrationChanged: (FinderCorrection?) -> Unit) {
+    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        SkyFinderScreen(guide, now, cameraPermission, requestCamera, onBack, onCamera, onCalibrationChanged)
+    }
+}
+
+@Composable
+private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boolean,
+                            requestCamera: () -> Unit, onBack: () -> Unit, onCamera: () -> Unit,
+                            onCalibrationChanged: (FinderCorrection?) -> Unit) {
     val (place, target) = guide
     val resumed = finderResumed()
     val aim = finderAim(guide, now, resumed)
@@ -104,6 +125,14 @@ internal fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Bo
     var failed by remember(canPreview, attempt) { mutableStateOf(false) }
     var frame by remember(canPreview, attempt) { mutableStateOf<FinderFrame?>(null) }
     val streaming = frame != null
+    var calibrating by remember { mutableStateOf(false) }
+    var calibrationError by remember { mutableStateOf(false) }
+    val moon = remember(place, now) { targetPosition(PlannerTarget.MOON, place, now) }
+    val moonAbove = moon.altitude >= 0
+    val canCalibrate = streaming && resumed && !failed && moonAbove && aim.attitude is FinderAttitude.Reading
+    LaunchedEffect(moonAbove, canPreview) {
+        if (!moonAbove || !canPreview) calibrating = false
+    }
     LaunchedEffect(canPreview, streaming, attempt) {
         if (canPreview && !streaming) { delay(12_000); failed = true }
     }
@@ -125,7 +154,7 @@ internal fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Bo
                 }, onRelease = CameraPreviewView::stopReportingFinderFrames, modifier = Modifier.fillMaxSize().testTag("finder-preview"))
             }
             val live = streaming && canPreview && !failed
-            FinderReticle(aim.projection, if (live) frame?.optics else null, aim.displayTurns,
+            FinderReticle(aim.projection.takeUnless { calibrating }, if (live) frame?.optics else null, aim.displayTurns,
                 Modifier.fillMaxSize().testTag("finder-reticle"))
             Text(when {
                 live -> "Камера"
@@ -141,14 +170,33 @@ internal fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Bo
     val instructions: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(aim.status, Modifier.testTag("finder-direction"), style = MaterialTheme.typography.titleLarge)
-            Text(help, style = MaterialTheme.typography.bodyMedium)
-            if (above && daylight) Text("Сейчас светло: слабые объекты могут быть не видны.",
+            Text(if (calibrating) "Поправка по Луне" else aim.status, Modifier.testTag("finder-direction"),
+                style = MaterialTheme.typography.titleLarge)
+            Text(if (calibrating) "Наведите камеру на центр Луны и нажмите «Совпало»." else help,
+                style = MaterialTheme.typography.bodyMedium)
+            if (calibrating) {
+                if (calibrationError) Text("Поправка больше 35°. Проверьте выбранное место и положение Луны.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                AstroPrimaryButton("Совпало", {
+                    val reading = aim.attitude as? FinderAttitude.Reading ?: return@AstroPrimaryButton
+                    val correction = FinderCorrection.fromMoon(reading.rotation, moon.azimuth, moon.altitude, aim.declination)
+                    calibrationError = correction == null
+                    if (correction != null) {
+                        onCalibrationChanged(correction)
+                        calibrating = false
+                    }
+                }, Modifier.fillMaxWidth(), enabled = canCalibrate)
+                AstroTextButton("Отмена", { calibrating = false })
+                return@Column
+            }
+            if (above && daylight && target != PlannerTarget.MOON) Text("Сейчас светло: слабые объекты могут быть не видны.",
                 style = MaterialTheme.typography.bodySmall)
             if (above && !cameraPermission) AstroSecondaryButton("Включить камеру", requestCamera, Modifier.fillMaxWidth())
             if (above && failed) AstroTextButton("Повторить подключение камеры", { attempt++ })
             if (above) AstroPrimaryButton("К съёмке", onCamera, Modifier.fillMaxWidth(), enabled = !busy)
             else AstroSecondaryButton("Выбрать другой объект", onBack, Modifier.fillMaxWidth())
+            if (guide.correction != null) AstroTextButton("Поправка по Луне · Сбросить", { onCalibrationChanged(null) })
+            else if (canCalibrate) AstroTextButton("Калибровать по Луне", { calibrating = true; calibrationError = false })
         }
     }
     Surface(Modifier.fillMaxSize()) {
@@ -186,7 +234,11 @@ internal fun CaptureSkyMarker(guide: SkyGuide, frame: State<FinderFrame?>, modif
             FinderReticle(aim.projection, preview.optics, aim.displayTurns,
                 Modifier.fillMaxSize().testTag("camera-guide-reticle"), keepArrowNearCenter = true)
         }
-        val status = if (aim.above && preview == null) "Ждём изображение…" else aim.status
+        val status = when {
+            aim.above && preview == null -> "Ждём изображение…"
+            guide.correction != null -> "${aim.status} · по Луне"
+            else -> aim.status
+        }
         Text(status, Modifier.align(Alignment.Center).offset(y = 34.dp).testTag("camera-guide-direction")
             .background(Color.Black.copy(alpha = .72f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
             color = Color.White, style = MaterialTheme.typography.labelMedium)

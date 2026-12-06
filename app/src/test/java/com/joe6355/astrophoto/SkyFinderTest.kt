@@ -31,6 +31,24 @@ class SkyFinderTest {
         assertTrue(projectFinderTarget(359.0, 0.0, 0.0, north, 0).centered)
     }
 
+    @Test fun manualSkyMapKeepsNorthAndAltitudeInScreenCoordinates() {
+        val heading = finderOrientation(359.0, 45.0)
+        assertTrue(projectFinderTarget(359.0, 45.0, 0.0, heading, 0).centered)
+        assertEquals("Выше", projectFinderTarget(359.0, 65.0, 0.0, heading, 0).instruction())
+        assertEquals("Правее", projectFinderTarget(13.0, 45.0, 0.0, heading, 0).instruction())
+    }
+
+    @Test fun moonCorrectionUsesWorldOrientationAndRejectsATargetBehindCamera() {
+        val pose = finderOrientation(21.0, 37.0)
+        val moon = FinderCorrection.fromMoon(pose, 43.0, 43.0, 9.0)!!
+        val corrected = moon.applyTo(pose)
+        assertEquals(0.0, projectFinderTarget(43.0, 43.0, 9.0, corrected, 0).distance, .05)
+        assertEquals(0.0, projectFinderTarget(43.0, 43.0, 9.0, corrected, 1).distance, .05)
+        val moved = moon.applyTo(finderOrientation(21.0, 22.0))
+        assertEquals(15.0, projectFinderTarget(43.0, 43.0, 9.0, moved, 0).distance, .05)
+        assertNull(FinderCorrection.fromMoon(pose, 214.0, 0.0, 9.0))
+    }
+
     @Test fun screenRotationsPreserveTheTargetAndRotateItsArrow() {
         val hints = listOf("Выше", "Левее", "Ниже", "Правее")
         for (quarter in hints.indices) {

@@ -100,12 +100,14 @@ internal fun CameraScreen(
     onNavigationAvailabilityChanged: (Boolean) -> Unit = {},
     onOpenSessions: () -> Unit = {},
     skyGuide: SkyGuide? = null,
-    onDismissSkyGuide: () -> Unit = {}
+    showSkyMarker: Boolean = skyGuide != null,
+    onHideSkyMarker: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val previewViewHolder = remember { arrayOfNulls<CameraPreviewView>(1) }
     val openedWithGuide = remember { skyGuide != null }
+    val skyTarget = skyGuide?.target
     val finderFrame = remember { mutableStateOf<FinderFrame?>(null) }
     val settingsStore = remember {
         CameraSettingsStore(context.applicationContext)
@@ -248,8 +250,8 @@ internal fun CameraScreen(
     }
 
     fun ensureSession(format: UiCaptureType): ShootingSession {
-        currentSession?.let { return it }
-        val created = sessionStore.create("", "")
+        currentSession?.takeIf { it.matchesSkyTarget(skyTarget) }?.let { return it }
+        val created = sessionStore.create(skyTarget?.label.orEmpty(), "", skyTarget?.name)
         currentSession = created
         writeSessionInfo(created, format)
         return created
@@ -641,7 +643,7 @@ internal fun CameraScreen(
         val testSession = if (saveTestShots) {
             ensureSession(UiCaptureType.JPEG)
         } else {
-            currentSession
+            currentSession?.takeIf { it.matchesSkyTarget(skyTarget) }
         }
         testShotRunning = true
         testShotStatus = "Пробный кадр снимается..."
@@ -695,7 +697,7 @@ internal fun CameraScreen(
                                 )
                             }
 
-                            val session = testSession ?: currentSession
+                            val session = testSession
                             if (session != null) {
                                 val updated = session.copy(
                                     testShots = session.testShots + 1,
@@ -1055,7 +1057,7 @@ internal fun CameraScreen(
                 }.also { previewViewHolder[0] = it }
             },
             update = { preview ->
-                if (skyGuide == null) preview.stopReportingFinderFrames()
+                if (!showSkyMarker) preview.stopReportingFinderFrames()
                 preview.updateManualParameters(
                     exposureTimeNs = exposureTimeNs,
                     iso = iso,
@@ -1071,7 +1073,7 @@ internal fun CameraScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        if (skyGuide != null) CaptureSkyMarker(skyGuide, finderFrame, Modifier.fillMaxSize())
+        if (skyGuide != null && showSkyMarker) CaptureSkyMarker(skyGuide, finderFrame, Modifier.fillMaxSize())
 
         tapFocusEvent?.let { event ->
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1150,7 +1152,7 @@ internal fun CameraScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (skyGuide != null) IconButton(onClick = onDismissSkyGuide,
+                if (skyGuide != null && showSkyMarker) IconButton(onClick = onHideSkyMarker,
                     modifier = Modifier.semantics { contentDescription = "Убрать метку" }) {
                     Text("×", style = MaterialTheme.typography.titleLarge)
                 }
@@ -1572,7 +1574,8 @@ internal fun CameraScreen(
                 onCreate = {
                     val created = sessionStore.create(
                         name = sessionNameInput,
-                        note = sessionNoteInput
+                        note = sessionNoteInput,
+                        skyTargetId = skyTarget?.name
                     )
                     currentSession = created
                     saveLocationStatus = "Сессия создана: ${created.sessionName}"

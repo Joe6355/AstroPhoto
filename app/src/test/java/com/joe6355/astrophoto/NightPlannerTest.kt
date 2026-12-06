@@ -6,6 +6,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.LocalTime
 import kotlin.math.abs
 
 class NightPlannerTest {
@@ -77,6 +78,32 @@ class NightPlannerTest {
             if (abs(jupiterHigh) > 0.02) assertEquals(jupiterHigh > 0 && !sunAboveHorizon(atGreenwich, at),
                 jupiter.windows.any { at in it })
         }
+    }
+
+    @Test fun recommendationsReturnThreeDifferentTargetsFromExistingWindows() {
+        val now = Instant.parse("2026-12-03T18:00:00Z")
+        val rows = recommendSkyTargets(yekaterinburg, now)
+        assertEquals(3, rows.size)
+        assertEquals(3, rows.map { it.target }.distinct().size)
+        assertTrue(rows.first().suitableNow)
+        assertFalse(rows.dropWhile { it.suitableNow }.any { it.suitableNow })
+        for (row in rows) {
+            assertTrue(row.bestAt in NightInterval(now, now.plusSeconds(86_400)))
+            assertTrue(row.bestAltitude >= 20.0)
+            val local = row.bestAt.atZone(yekaterinburg.zone)
+            val night = local.toLocalDate().minusDays(if (local.toLocalTime() < LocalTime.NOON) 1 else 0)
+            assertTrue(calculatePlannerNight(night, yekaterinburg, row.target).windows.any { row.bestAt in it })
+        }
+    }
+
+    @Test fun mapIncludesBothHemispheresAndEveryPatternEndpoint() {
+        val stars = skyMapStars(yekaterinburg, Instant.parse("2026-12-03T18:00:00Z"))
+        val ids = stars.map { it.first.id }.toSet()
+        assertEquals(stars.size, ids.size)
+        assertTrue(ids.containsAll(skyMapOutlines.flatten()))
+        val polaris = stars.single { it.first.id == 424 }.second
+        assertEquals(yekaterinburg.latitude, polaris.altitude, 1.0)
+        assertTrue(stars.single { it.first.id == 4730 }.second.altitude < 0)
     }
 
     @Test fun whiteNightsAndCircumpolarTargetsHaveExplicitOutcomes() {

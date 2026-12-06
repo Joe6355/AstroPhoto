@@ -1,5 +1,6 @@
 package com.joe6355.astrophoto
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,7 +15,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.joe6355.astrophoto.ui.*
@@ -51,6 +51,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     var selectedPlace by remember(store) { mutableStateOf(store.manualOverride()) }
     var choosingPlace by rememberSaveable { mutableStateOf(false) }
     var finding by rememberSaveable { mutableStateOf(false) }
+    var showingMap by rememberSaveable { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf(PlannerTarget.PLEIADES) }
     var forecast by rememberSaveable { mutableStateOf(false) }
     var showBelowHorizon by rememberSaveable { mutableStateOf(false) }
@@ -68,13 +69,20 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
         return
     }
     val now = plannerNow()
+    var calibration by remember(place) { mutableStateOf<FinderCorrection?>(null) }
+    val aimAt = { selected: PlannerTarget ->
+        target = selected
+        showingMap = false
+        finding = true
+    }
+    if (showingMap) {
+        SkyMapScreen(place, now, onBack = { showingMap = false }, onAim = aimAt)
+        BackHandler { showingMap = false }
+        return
+    }
     val localClock = now.atZone(ZoneId.systemDefault())
     val (above, below) = remember(place, now) {
         PlannerTarget.entries.map { it to targetPosition(it, place, now) }.partition { (_, position) -> position.altitude >= 0 }
-    }
-    val aimAt = { selected: PlannerTarget ->
-        target = selected
-        finding = true
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         AstroTopBar("План съёмки", onBack = onBack)
@@ -86,6 +94,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             AstroSecondaryButton("${place.name}  ·  Сменить место", { choosingPlace = true }, Modifier.fillMaxWidth())
+            AstroSecondaryButton("Карта неба", { showingMap = true }, Modifier.fillMaxWidth())
             AstroTextButton(if (forecast) "Скрыть прогноз" else "Прогноз на 7 ночей", { forecast = !forecast })
             if (forecast) NightForecast(place, target, now) { target = it }
             if (above.isNotEmpty()) {
@@ -109,14 +118,13 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
             }
         }
     }
-    if (finding) Dialog(onDismissRequest = { finding = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val guide = SkyGuide(place, target)
-        SkyFinderScreen(guide, now, cameraPermission, requestCamera, onBack = { finding = false },
+    if (finding) {
+        val guide = SkyGuide(place, target, calibration)
+        SkyFinderDialog(guide, now, cameraPermission, requestCamera, onBack = { finding = false },
             onCamera = {
                 finding = false
                 onOpenCamera(guide)
-            })
+            }, onCalibrationChanged = { calibration = it })
     }
     if (choosingPlace) Dialog(onDismissRequest = { choosingPlace = false }) {
         Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
@@ -129,8 +137,8 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
 }
 
 @Composable
-private fun PlannerTargetRow(target: PlannerTarget, hint: String?, onClick: (PlannerTarget) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { onClick(target) }
+internal fun PlannerTargetRow(target: PlannerTarget, hint: String?, onClick: (PlannerTarget) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("planner-target-${target.name}").clickable(role = Role.Button) { onClick(target) }
         .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(target.label, style = MaterialTheme.typography.titleMedium)

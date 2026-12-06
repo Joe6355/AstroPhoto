@@ -62,7 +62,8 @@ class SessionMetadataDeviceTest {
             val originalUri = createJpeg(folder, "original.jpg")
             createJpeg(folder, "favorite.jpg")
             val neighbourUri = createJpeg(neighbour, "neighbour.jpg")
-            val session = ShootingSession("QA metadata $suffix", folder, System.currentTimeMillis(), "QA only")
+            val session = ShootingSession("QA metadata $suffix", folder, System.currentTimeMillis(), "QA only",
+                skyTargetId = PlannerTarget.MOON.name)
             val metadata = SessionCaptureMetadata("test", 400, 1_000_000_000L, "infinity", "JPEG")
             sessions.writeSessionInfo(session, metadata).getOrThrow()
             store.update(folder) { it + "outputFile: Processed/old.png\n" }
@@ -73,6 +74,8 @@ class SessionMetadataDeviceTest {
             val summary = repository.loadSessions().single { it.folderName == folder }
             assertEquals(session.sessionName, summary.sessionName)
             assertEquals(2, summary.lightsJpeg)
+            assertEquals(PlannerTarget.MOON, summary.skyTarget)
+            assertEquals(PlannerTarget.MOON.name, summary.toShootingSession().skyTargetId)
 
             val expectedMarks = FrameMarks(
                 bad = setOf("Lights/JPEG/original.jpg"),
@@ -120,6 +123,7 @@ class SessionMetadataDeviceTest {
             val renamedSummary = repository.loadSessions().single { it.folderName == renamed.newFolderName }
             assertEquals(2, renamedSummary.lightsJpeg)
             assertEquals(renamed.newSessionName, renamedSummary.sessionName)
+            assertEquals(PlannerTarget.MOON, renamedSummary.skyTarget)
             assertEquals(expectedMarks, FrameMarksStore(context).loadOrCreate(renamedSummary))
             val deleted = manager.deleteSession(renamedSummary).getOrThrow()
             assertEquals(0, deleted.failedFiles)

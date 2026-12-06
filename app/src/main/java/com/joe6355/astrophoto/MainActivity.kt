@@ -139,7 +139,8 @@ private fun AstroPhotoApp(
         mutableStateOf(!appSettingsStore.isOnboardingSeen())
     }
     val navigation = remember { AppNavigationController() }
-    val plannerState = rememberSaveableStateHolder()
+    val screenState = rememberSaveableStateHolder()
+    val plannerPlaces = remember(context) { PlannerPlaceStore(context) }
     // This screen leaves composition while a session is open; its scroll position must not.
     val sessionsListState = rememberLazyListState()
     val currentScreen by navigation.currentScreen
@@ -306,32 +307,43 @@ private fun AstroPhotoApp(
             currentScreen == AppScreen.SelfCheck || currentScreen == AppScreen.NightPlanner
         if (cameraPermissionGranted || screenAvailableWithoutCamera) {
             when (currentScreen) {
-                AppScreen.Diagnostics -> AstroHomeScreen(
-                    onOpenCamera = { navigateTo(AppScreen.Camera) },
-                    onOpenPlanner = { navigateTo(AppScreen.NightPlanner) },
-                    onOpenSessions = { navigateTo(AppScreen.Sessions) },
-                    onOpenSettings = {
-                        appSettings = appSettingsStore.load()
-                        settingsReturnScreen = AppScreen.Diagnostics
-                        navigateTo(AppScreen.Settings)
-                    },
-                    recentSession = recentSession,
-                    onOpenRecentSession = {
-                        recentSession?.let { session ->
-                            selectedSession = session
-                            navigateTo(AppScreen.SessionDetails)
+                AppScreen.Diagnostics -> {
+                    var homeGuide by remember { mutableStateOf<SkyGuide?>(null) }
+                    AstroHomeScreen(
+                        onOpenCamera = { navigateTo(AppScreen.Camera) },
+                        onOpenPlanner = { navigateTo(AppScreen.NightPlanner) },
+                        onOpenSessions = { navigateTo(AppScreen.Sessions) },
+                        onOpenSettings = {
+                            appSettings = appSettingsStore.load()
+                            settingsReturnScreen = AppScreen.Diagnostics
+                            navigateTo(AppScreen.Settings)
+                        },
+                        recentSession = recentSession,
+                        onOpenRecentSession = {
+                            recentSession?.let { session ->
+                                selectedSession = session
+                                navigateTo(AppScreen.SessionDetails)
+                            }
+                        },
+                        nativeAdContent = if (nativeAllowed && nativeAdView != null) {
+                            { HomeNativeAdCard(nativeAdView) }
+                        } else null,
+                        skyRecommendations = {
+                            HomeSkyRecommendations(plannerPlaces, { navigateTo(AppScreen.NightPlanner) }, { homeGuide = it })
                         }
-                    },
-                    nativeAdContent = if (nativeAllowed && nativeAdView != null) {
-                        { HomeNativeAdCard(nativeAdView) }
-                    } else null
-                )
+                    )
+                    homeGuide?.let { guide ->
+                        SkyFinderDialog(guide, plannerNow(), cameraPermissionGranted, ::requestCameraPermission,
+                            onBack = { homeGuide = null }, onCamera = { navigation.openGuidedCamera(guide); homeGuide = null },
+                            onCalibrationChanged = { homeGuide = guide.copy(correction = it) })
+                    }
+                }
                 AppScreen.DiagnosticsDetails -> CameraDiagnosticsScreen(
                     onBack = { navigateBack() }
                 )
-                AppScreen.NightPlanner -> plannerState.SaveableStateProvider("night-planner") {
+                AppScreen.NightPlanner -> screenState.SaveableStateProvider("night-planner") {
                     NightPlannerScreen(
-                        store = remember(context) { PlannerPlaceStore(context) },
+                        store = plannerPlaces,
                         cameraPermission = cameraPermissionGranted,
                         requestCamera = ::requestCameraPermission,
                         onBack = { navigateBack() },
@@ -343,30 +355,33 @@ private fun AstroPhotoApp(
                     onNavigationAvailabilityChanged = { cameraNavigationEnabled = it },
                     onOpenSessions = { navigation.navigateTopLevel(AppScreen.Sessions) },
                     skyGuide = navigation.cameraGuide,
-                    onDismissSkyGuide = navigation::dismissCameraGuide,
+                    showSkyMarker = navigation.showCameraGuide,
+                    onHideSkyMarker = navigation::hideCameraGuide,
                     onOpenHelp = { topic ->
                         helpReturnScreen = AppScreen.Camera
                         helpInitialTopic = topic
                         navigateTo(AppScreen.Help)
                     }
                 )
-                AppScreen.Sessions -> SessionsScreen(
-                    listState = sessionsListState,
-                    onBack = { navigateBack() },
-                    statusMessage = sessionManagerMessage,
-                    onManageSession = { session, action ->
-                        sessionManagerMessage = null
-                        selectedSession = session
-                        pendingSessionAction = action
-                        navigateTo(AppScreen.SessionDetails)
-                    },
-                    onOpenDetails = { session ->
-                        sessionManagerMessage = null
-                        pendingSessionAction = null
-                        selectedSession = session
-                        navigateTo(AppScreen.SessionDetails)
-                    }
-                )
+                AppScreen.Sessions -> screenState.SaveableStateProvider("sessions") {
+                    SessionsScreen(
+                        listState = sessionsListState,
+                        onBack = { navigateBack() },
+                        statusMessage = sessionManagerMessage,
+                        onManageSession = { session, action ->
+                            sessionManagerMessage = null
+                            selectedSession = session
+                            pendingSessionAction = action
+                            navigateTo(AppScreen.SessionDetails)
+                        },
+                        onOpenDetails = { session ->
+                            sessionManagerMessage = null
+                            pendingSessionAction = null
+                            selectedSession = session
+                            navigateTo(AppScreen.SessionDetails)
+                        }
+                    )
+                }
                 AppScreen.SessionDetails -> selectedSession?.let { session ->
                     SessionDetailsScreen(
                         session = session,

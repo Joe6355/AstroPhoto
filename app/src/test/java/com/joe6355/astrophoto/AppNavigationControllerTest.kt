@@ -18,9 +18,10 @@ class AppNavigationControllerTest {
         navigation.navigateBack()
         assertEquals(guide, navigation.cameraGuide)
 
-        navigation.dismissCameraGuide()
+        navigation.hideCameraGuide()
         assertEquals(AppScreen.Camera, navigation.currentScreen.value)
-        assertNull(navigation.cameraGuide)
+        assertEquals(guide, navigation.cameraGuide)
+        assertFalse(navigation.showCameraGuide)
         navigation.openGuidedCamera(guide)
         navigation.navigateBack()
         assertEquals(AppScreen.NightPlanner, navigation.currentScreen.value)

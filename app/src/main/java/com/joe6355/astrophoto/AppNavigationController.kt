@@ -16,14 +16,22 @@ internal class AppNavigationController {
     private val backStack = mutableListOf<AppScreen>()
     var cameraGuide by mutableStateOf<SkyGuide?>(null)
         private set
+    var showCameraGuide by mutableStateOf(false)
+        private set
 
     fun openGuidedCamera(guide: SkyGuide) {
         cameraGuide = guide
+        showCameraGuide = true
         navigateTo(AppScreen.Camera)
     }
 
-    fun dismissCameraGuide() {
+    fun hideCameraGuide() {
+        showCameraGuide = false
+    }
+
+    private fun clearCameraGuide() {
         cameraGuide = null
+        showCameraGuide = false
     }
 
     fun navigateTo(screen: AppScreen) {
@@ -34,7 +42,7 @@ internal class AppNavigationController {
     }
 
     fun navigateBack() {
-        if (currentScreen.value == AppScreen.Camera) dismissCameraGuide()
+        if (currentScreen.value == AppScreen.Camera) clearCameraGuide()
         when {
             backStack.isNotEmpty() -> currentScreen.value = backStack.removeAt(backStack.lastIndex)
             currentScreen.value != AppScreen.Diagnostics -> currentScreen.value = AppScreen.Diagnostics
@@ -43,7 +51,7 @@ internal class AppNavigationController {
     }
 
     fun navigateToSessionsAfterDelete() {
-        dismissCameraGuide()
+        clearCameraGuide()
         backStack.clear()
         backStack += AppScreen.Diagnostics
         currentScreen.value = AppScreen.Sessions
@@ -53,7 +61,7 @@ internal class AppNavigationController {
     fun navigateTopLevel(screen: AppScreen) {
         require(screen == AppScreen.Diagnostics || screen == AppScreen.Camera || screen == AppScreen.Sessions)
         if (currentScreen.value == screen) return
-        dismissCameraGuide()
+        clearCameraGuide()
         backStack.clear()
         if (screen != AppScreen.Diagnostics) backStack += AppScreen.Diagnostics
         showExitDialog.value = false
