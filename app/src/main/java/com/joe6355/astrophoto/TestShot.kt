@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import com.joe6355.astrophoto.processing.jpeg.v2.analysis.JpegStarDetector
 import com.joe6355.astrophoto.processing.jpeg.v2.model.SkyMask
@@ -38,6 +39,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.joe6355.astrophoto.ui.theme.AstroColors
+import kotlin.math.abs
 
 enum class TestShotStatus(val title: String) {
     TOO_DARK("Слишком тёмный"),
@@ -67,7 +69,46 @@ data class StarFocusMetrics(
     val medianEllipticity: Float
 )
 
+internal sealed interface StarFrameAlignmentResult {
+    data class Aligned(val correction: FinderCorrection) : StarFrameAlignmentResult
+    enum class Rejected(val message: String) : StarFrameAlignmentResult {
+        IMAGE_UNAVAILABLE("Не удалось прочитать пробный кадр"),
+        CAMERA_DATA_UNAVAILABLE("Камера не передала данные для уточнения"),
+        TOO_FEW_STARS("Мало звёзд для уточнения"),
+        NO_MATCH("Не удалось уверенно распознать звёзды")
+    }
+}
+
 class TestShotProcessor(private val context: Context) {
+    private val starCatalogue by lazy {
+        StarAlignmentCatalogue.read(context.assets.open(StarAlignmentCatalogue.ASSET))
+    }
+
+    internal suspend fun alignStars(frame: TestJpegFrame, pose: StarExposurePose, guide: SkyGuide): StarFrameAlignmentResult =
+        withContext(Dispatchers.Default) {
+            val optics = frame.starMetadata?.optics ?: return@withContext StarFrameAlignmentResult.Rejected.CAMERA_DATA_UNAVAILABLE
+            val bitmap = decodeSampled(frame.jpegBytes, 1800) ?: return@withContext StarFrameAlignmentResult.Rejected.IMAGE_UNAVAILABLE
+            val image = try { bitmap.toArgbPixelImage() } finally { bitmap.recycle() }
+            if (abs(image.width.toDouble() / image.height - optics.width.toDouble() / optics.height) > 0.02) {
+                return@withContext StarFrameAlignmentResult.Rejected.CAMERA_DATA_UNAVAILABLE
+            }
+            val detected = JpegStarDetector().detect(image, SkyMask.full(image.width, image.height), maxStars = 24,
+                useLocalBackground = true).stars
+            if (detected.size < STAR_ALIGNMENT_MIN_MATCHES) return@withContext StarFrameAlignmentResult.Rejected.TOO_FEW_STARS
+            val observed = detected.map { optics.rayAt(it.x.toDouble(), it.y.toDouble(), image.width, image.height) }
+            val declination = finderDeclination(guide.place, pose.instant)
+            val direction = guide.correction?.applyTo(pose.orientation) ?: pose.orientation
+            val (azimuth, altitude) = finderHeading(direction, declination)
+            val expected = skyRay(azimuth, altitude)
+            val diagonal = optics.rayAt(0.0, 0.0, optics.width, optics.height).angleTo(StarRay(0.0, 0.0, -1.0))
+            val catalogue = starCatalogue.around(guide.place, pose.instant, expected, diagonal + STAR_ALIGNMENT_SEARCH_DEGREES)
+            val solved = matchStarFrame(observed, catalogue, expected) { ensureActive() }
+                ?: return@withContext StarFrameAlignmentResult.Rejected.NO_MATCH
+            val correction = FinderCorrection.fromFrame(pose.orientation, solved.centre, declination)
+                ?: return@withContext StarFrameAlignmentResult.Rejected.NO_MATCH
+            StarFrameAlignmentResult.Aligned(correction)
+        }
+
     suspend fun analyze(jpegBytes: ByteArray): Result<TestShotResult> =
         withContext(Dispatchers.Default) {
             runCatching {

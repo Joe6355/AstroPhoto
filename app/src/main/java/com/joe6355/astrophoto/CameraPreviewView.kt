@@ -28,6 +28,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.AttributeSet
 import android.util.Log
@@ -150,6 +151,15 @@ enum class CameraCaptureStage {
     SAVING
 }
 
+internal data class StarJpegMetadata(val optics: FinderOptics, val timing: StarExposureTiming)
+internal data class TestJpegFrame(val jpegBytes: ByteArray, val starMetadata: StarJpegMetadata? = null)
+
+private class PendingStarJpeg {
+    var still: Pair<Long, ByteArray>? = null
+    var capture: Pair<Long, StarJpegMetadata?>? = null
+    var timeout: Runnable? = null
+}
+
 private enum class CaptureType {
     JPEG,
     TEST_JPEG
@@ -214,7 +224,8 @@ class CameraPreviewView @JvmOverloads constructor(
     private var captureInProgress = false
     private var activeCaptureType: CaptureType? = null
     private var captureResultCallback: ((Result<String>) -> Unit)? = null
-    private var testShotResultCallback: ((Result<ByteArray>) -> Unit)? = null
+    private var testShotResultCallback: ((Result<TestJpegFrame>) -> Unit)? = null
+    private var pendingStarJpeg: PendingStarJpeg? = null
     private var captureStageCallback: ((CameraCaptureStage) -> Unit)? = null
     private var requestedCaptureFileName: String? = null
     private var requestedCaptureRelativeDirectory: String? = null
@@ -743,9 +754,10 @@ class CameraPreviewView @JvmOverloads constructor(
         }
     }
 
-    fun captureTestJpeg(
+    internal fun captureTestJpeg(
         onStageChanged: (CameraCaptureStage) -> Unit = {},
-        onResult: (Result<ByteArray>) -> Unit
+        forStarAlignment: Boolean = false,
+        onResult: (Result<TestJpegFrame>) -> Unit
     ) {
         if (captureInProgress) {
             onResult(Result.failure(IllegalStateException("Съёмка уже выполняется")))
@@ -761,6 +773,8 @@ class CameraPreviewView @JvmOverloads constructor(
         activeCaptureType = CaptureType.TEST_JPEG
         testShotResultCallback = onResult
         captureStageCallback = onStageChanged
+        val starJpeg = if (forStarAlignment) PendingStarJpeg() else null
+        pendingStarJpeg = starJpeg
         reportStatus("capture started: test JPEG")
         notifyCaptureStage(CameraCaptureStage.CAPTURING)
         handler.post {
@@ -777,25 +791,57 @@ class CameraPreviewView @JvmOverloads constructor(
             }
 
             try {
+                val characteristics = cameraCharacteristics
                 val captureRequest = camera.createCaptureRequest(
                     CameraDevice.TEMPLATE_STILL_CAPTURE
                 ).apply {
                     addTarget(jpegReader.surface)
                     set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                     set(CaptureRequest.JPEG_QUALITY, jpegQuality.toByte())
-                    set(CaptureRequest.JPEG_ORIENTATION, calculateJpegOrientation())
+                    set(CaptureRequest.JPEG_ORIENTATION, if (forStarAlignment) 0 else calculateJpegOrientation())
                 }
                 applyManualParameters(captureRequest)
+                if (forStarAlignment) {
+                    val available = characteristics?.availableCaptureRequestKeys
+                    if (available?.contains(CaptureRequest.CONTROL_ENABLE_ZSL) == true) {
+                        captureRequest.set(CaptureRequest.CONTROL_ENABLE_ZSL, false)
+                    }
+                    if (available?.contains(CaptureRequest.FLASH_MODE) == true) {
+                        captureRequest.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_OFF)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        characteristics?.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.contains(1f) == true) {
+                        captureRequest.set(CaptureRequest.CONTROL_ZOOM_RATIO, 1f)
+                    }
+                }
                 pausePreviewForExtendedCapture(session)
                 session.capture(
                     captureRequest.build(),
                     object : CameraCaptureSession.CaptureCallback() {
+                        private var startSensorNanos = 0L
+                        private var startCallbackNanos = 0L
+
+                        override fun onCaptureStarted(session: CameraCaptureSession, request: CaptureRequest,
+                                                      timestamp: Long, frameNumber: Long) {
+                            if (starJpeg == null) return
+                            startSensorNanos = timestamp
+                            startCallbackNanos = SystemClock.elapsedRealtimeNanos()
+                        }
+
                         override fun onCaptureCompleted(
                             session: CameraCaptureSession,
                             request: CaptureRequest,
                             result: TotalCaptureResult
                         ) {
                             handleManualCaptureCompleted(request, result)
+                            if (starJpeg != null && pendingStarJpeg === starJpeg) {
+                                val timestamp = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: startSensorNanos
+                                val metadata = characteristics?.let {
+                                    starJpegMetadata(result, it, jpegReader.width, jpegReader.height, timestamp, startCallbackNanos)
+                                }
+                                starJpeg.capture = timestamp to metadata
+                                finishPairedStarJpeg(starJpeg)
+                            }
                         }
 
                         override fun onCaptureFailed(
@@ -803,6 +849,7 @@ class CameraPreviewView @JvmOverloads constructor(
                             request: CaptureRequest,
                             failure: CaptureFailure
                         ) {
+                            if (starJpeg != null && pendingStarJpeg !== starJpeg) return
                             handleManualCaptureFailure(request)
                             finishTestCapture(
                                 Result.failure(
@@ -817,6 +864,7 @@ class CameraPreviewView @JvmOverloads constructor(
                             session: CameraCaptureSession,
                             sequenceId: Int
                         ) {
+                            if (starJpeg != null && pendingStarJpeg !== starJpeg) return
                             finishTestCapture(
                                 Result.failure(
                                     IllegalStateException(
@@ -828,6 +876,17 @@ class CameraPreviewView @JvmOverloads constructor(
                     },
                     handler
                 )
+                if (starJpeg != null) {
+                    val timeout = Runnable {
+                        if (pendingStarJpeg === starJpeg) {
+                            runCatching { session.abortCaptures() }
+                            finishTestCapture(Result.failure(IllegalStateException("Камера не вернула пробный кадр вовремя")))
+                            previewRequestBuilder?.let(::submitRepeatingRequest)
+                        }
+                    }
+                    starJpeg.timeout = timeout
+                    handler.postDelayed(timeout, manualParameters.exposureTimeNs / 1_000_000 + 10_000)
+                }
             } catch (exception: Exception) {
                 handleManualCaptureSubmissionFailure()
                 finishTestCapture(
@@ -841,6 +900,45 @@ class CameraPreviewView @JvmOverloads constructor(
                 )
             }
         }
+    }
+
+    private fun starJpegMetadata(result: TotalCaptureResult, logical: CameraCharacteristics, width: Int, height: Int,
+                                 sensorTimestamp: Long, callbackTimestamp: Long): StarJpegMetadata? {
+        val hardwareClockMatches = logical.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+            CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+        val started = if (hardwareClockMatches) sensorTimestamp else callbackTimestamp
+        val exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: return null
+        if (sensorTimestamp <= 0 || started <= 0 || exposure <= 0) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            kotlin.math.abs((result.get(CaptureResult.CONTROL_ZOOM_RATIO) ?: 1f) - 1f) > 0.02f) return null
+        val active = logical.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return null
+        val crop = result.get(CaptureResult.SCALER_CROP_REGION) ?: active
+        if (active.width() <= 0 || active.height() <= 0 || !active.contains(crop) ||
+            kotlin.math.abs(crop.exactCenterX() - active.exactCenterX()) > active.width() * 0.02f ||
+            kotlin.math.abs(crop.exactCenterY() - active.exactCenterY()) > active.height() * 0.02f) return null
+        val physicalId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)
+        } else null
+        val lens = physicalId?.takeIf { it != cameraDevice?.id }?.let {
+            runCatching { cameraManager?.getCameraCharacteristics(it) }.getOrNull() ?: return null
+        } ?: logical
+        val physical = lens.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return null
+        val pixels = lens.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE) ?: return null
+        val lensArray = lens.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return null
+        val focal = result.get(CaptureResult.LENS_FOCAL_LENGTH)
+            ?: lens.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.singleOrNull() ?: return null
+        val cropWidthMm = physical.width.toDouble() * lensArray.width() / pixels.width * crop.width() / active.width()
+        val cropHeightMm = physical.height.toDouble() * lensArray.height() / pixels.height * crop.height() / active.height()
+        val optics = finderOptics(focal.toDouble(), cropWidthMm, cropHeightMm, width, height, sensorTurns = 0) ?: return null
+        return StarJpegMetadata(optics, StarExposureTiming(started, exposure, SystemClock.elapsedRealtimeNanos(), hardwareClockMatches))
+    }
+
+    private fun finishPairedStarJpeg(pending: PendingStarJpeg) {
+        if (pendingStarJpeg !== pending) return
+        val (timestamp, bytes) = pending.still ?: return
+        val (expectedTimestamp, metadata) = pending.capture ?: return
+        if (expectedTimestamp != 0L && timestamp != expectedTimestamp) return
+        finishTestCapture(Result.success(TestJpegFrame(bytes, metadata)))
     }
 
     private fun startCamera() {
@@ -1454,7 +1552,12 @@ class CameraPreviewView @JvmOverloads constructor(
             if (captureType == CaptureType.TEST_JPEG) {
                 notifyCaptureStage(CameraCaptureStage.SAVING)
                 reportStatus("test JPEG captured")
-                finishTestCapture(Result.success(jpegBytes))
+                val pending = pendingStarJpeg
+                if (pending == null) finishTestCapture(Result.success(TestJpegFrame(jpegBytes)))
+                else {
+                    pending.still = image.timestamp to jpegBytes
+                    finishPairedStarJpeg(pending)
+                }
                 return
             }
             notifyCaptureStage(CameraCaptureStage.SAVING)
@@ -1571,10 +1674,12 @@ class CameraPreviewView @JvmOverloads constructor(
     }
 
     @Synchronized
-    private fun finishTestCapture(result: Result<ByteArray>) {
+    private fun finishTestCapture(result: Result<TestJpegFrame>) {
         if (!captureInProgress || activeCaptureType != CaptureType.TEST_JPEG) return
         captureInProgress = false
         activeCaptureType = null
+        pendingStarJpeg?.timeout?.let { backgroundHandler?.removeCallbacks(it) }
+        pendingStarJpeg = null
         resumePreviewAfterExtendedCapture()
         val callback = testShotResultCallback
         testShotResultCallback = null

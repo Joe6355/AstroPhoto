@@ -1,6 +1,5 @@
 package com.joe6355.astrophoto
 
-import android.hardware.GeomagneticField
 import android.hardware.SensorManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -65,16 +64,20 @@ private data class FinderAim(val position: Topocentric, val attitude: FinderAtti
 
 @Composable
 internal fun skyDeclination(place: PlannerPlace, now: Instant): Double = remember(place, now.atZone(place.zone).toLocalDate()) {
-    GeomagneticField(place.latitude.toFloat(), place.longitude.toFloat(), 0f, now.toEpochMilli()).declination.toDouble()
+    finderDeclination(place, now)
 }
 
 @Composable
-internal fun rememberFinderAttitude(active: Boolean): FinderAttitude {
+internal fun rememberFinderAttitude(active: Boolean, onReading: ((FinderAttitude.Reading) -> Unit)? = null): FinderAttitude {
     val context = LocalContext.current
+    val currentOnReading by rememberUpdatedState(onReading)
     var attitude by remember(active) { mutableStateOf<FinderAttitude>(FinderAttitude.Waiting) }
     DisposableEffect(context, active) {
         val manager = context.getSystemService(SensorManager::class.java)
-        val stop = if (active && manager != null) listenToFinder(manager) { attitude = it } else null
+        val stop = if (active && manager != null) listenToFinder(manager) {
+            attitude = it
+            if (it is FinderAttitude.Reading) currentOnReading?.invoke(it)
+        } else null
         if (manager == null) attitude = FinderAttitude.Unavailable
         onDispose { stop?.invoke() }
     }
@@ -88,11 +91,12 @@ internal fun rememberFinderAttitude(active: Boolean): FinderAttitude {
 }
 
 @Composable
-private fun finderAim(guide: SkyGuide, now: Instant, resumed: Boolean): FinderAim {
+private fun finderAim(guide: SkyGuide, now: Instant, resumed: Boolean,
+                      onReading: ((FinderAttitude.Reading) -> Unit)? = null): FinderAim {
     val (place, target, correction) = guide
     val position = remember(place, target, now) { targetPosition(target, place, now) }
     val declination = skyDeclination(place, now)
-    val attitude = rememberFinderAttitude(resumed && position.altitude >= 0)
+    val attitude = rememberFinderAttitude(resumed && position.altitude >= 0, onReading)
     val displayTurns = LocalView.current.display?.rotation ?: 0
     val projected = attitude.guideRotation(correction)?.let { rotation ->
         projectFinderTarget(position.azimuth, position.altitude, declination, rotation, displayTurns)
@@ -194,7 +198,7 @@ private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boo
             if (above && failed) AstroTextButton("Повторить подключение камеры", { attempt++ })
             if (above) AstroPrimaryButton("К съёмке", onCamera, Modifier.fillMaxWidth(), enabled = !busy)
             else AstroSecondaryButton("Выбрать другой объект", onBack, Modifier.fillMaxWidth())
-            if (guide.correction != null) AstroTextButton("Поправка по Луне · Сбросить", { onCalibrationChanged(null) })
+            if (guide.correction != null) AstroTextButton("Поправка ${guide.correction.source.label} · Сбросить", { onCalibrationChanged(null) })
             else if (canCalibrate) AstroTextButton("Калибровать по Луне", { calibrating = true; calibrationError = false })
         }
     }
@@ -223,9 +227,10 @@ private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boo
 }
 
 @Composable
-internal fun CaptureSkyMarker(guide: SkyGuide, frame: State<FinderFrame?>, modifier: Modifier = Modifier) {
+internal fun CaptureSkyMarker(guide: SkyGuide, frame: State<FinderFrame?>, modifier: Modifier = Modifier,
+                              onReading: ((FinderAttitude.Reading) -> Unit)? = null) {
     val resumed = finderResumed()
-    val aim = finderAim(guide, plannerNow(), resumed)
+    val aim = finderAim(guide, plannerNow(), resumed, onReading)
     if (!resumed) return
     val preview = frame.value
     Box(modifier) {
@@ -235,7 +240,7 @@ internal fun CaptureSkyMarker(guide: SkyGuide, frame: State<FinderFrame?>, modif
         }
         val status = when {
             aim.above && preview == null -> "Ждём изображение…"
-            guide.correction != null -> "${aim.status} · по Луне"
+            guide.correction != null -> "${aim.status} · ${guide.correction.source.label}"
             else -> aim.status
         }
         Text(status, Modifier.align(Alignment.Center).offset(y = 34.dp).testTag("camera-guide-direction")

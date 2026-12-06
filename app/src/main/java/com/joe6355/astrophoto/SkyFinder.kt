@@ -1,9 +1,11 @@
 package com.joe6355.astrophoto
 
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import java.time.Instant
 import kotlin.math.*
 
 internal data class SkyGuide(val place: PlannerPlace, val target: PlannerTarget, val correction: FinderCorrection? = null)
@@ -50,8 +52,10 @@ private fun horizontalVector(azimuth: Double, altitude: Double): DoubleArray {
     return doubleArrayOf(cos(alt) * sin(az), cos(alt) * cos(az), sin(alt))
 }
 
+internal enum class FinderCorrectionSource(val label: String) { MOON("по Луне"), FRAME("по кадру") }
+
 /** One reference fixes the pointing direction. The shortest rotation avoids inventing a roll correction. */
-internal class FinderCorrection private constructor(private val rotation: DoubleArray) {
+internal class FinderCorrection private constructor(private val rotation: DoubleArray, val source: FinderCorrectionSource) {
     fun applyTo(orientation: FloatArray) = FloatArray(9) { i ->
         val row = i / 3 * 3
         val column = i % 3
@@ -60,9 +64,15 @@ internal class FinderCorrection private constructor(private val rotation: Double
     }
 
     companion object {
-        fun fromMoon(orientation: FloatArray, azimuth: Double, altitude: Double, declination: Double): FinderCorrection? {
-            val moon = horizontalVector(azimuth - declination, altitude)
-            val (east, north, up) = moon
+        fun fromMoon(orientation: FloatArray, azimuth: Double, altitude: Double, declination: Double): FinderCorrection? =
+            fromDirection(orientation, azimuth, altitude, declination, FinderCorrectionSource.MOON)
+
+        fun fromFrame(orientation: FloatArray, centre: StarRay, declination: Double): FinderCorrection? =
+            fromDirection(orientation, centre.azimuth(), centre.altitude(), declination, FinderCorrectionSource.FRAME)
+
+        private fun fromDirection(orientation: FloatArray, azimuth: Double, altitude: Double, declination: Double,
+                                  source: FinderCorrectionSource): FinderCorrection? {
+            val (east, north, up) = horizontalVector(azimuth - declination, altitude)
             val x = -orientation[2].toDouble()
             val y = -orientation[5].toDouble()
             val z = -orientation[8].toDouble()
@@ -76,7 +86,7 @@ internal class FinderCorrection private constructor(private val rotation: Double
                 1 - (b * b + c * c) * k, -c + a * b * k, b + a * c * k,
                 c + a * b * k, 1 - (a * a + c * c) * k, -a + b * c * k,
                 -b + a * c * k, a + b * c * k, 1 - (a * a + b * b) * k
-            ))
+            ), source)
         }
     }
 }
@@ -97,6 +107,9 @@ internal fun finderHeading(rotation: FloatArray, declination: Double): Pair<Doub
     val altitude = Math.toDegrees(asin(-rotation[8].toDouble().coerceIn(-1.0, 1.0)))
     return azimuth.mod(360.0) to altitude
 }
+
+internal fun finderDeclination(place: PlannerPlace, now: Instant): Double =
+    GeomagneticField(place.latitude.toFloat(), place.longitude.toFloat(), 0f, now.toEpochMilli()).declination.toDouble()
 
 /** Android's rotation matrix maps device X/Y/Z to magnetic east/north/up. The rear camera faces -Z. */
 internal fun projectFinderTarget(azimuth: Double, altitude: Double, declination: Double,
@@ -139,7 +152,7 @@ internal fun skyDirectionWords(azimuth: Double, altitude: Double): String {
 internal sealed interface FinderAttitude {
     data object Waiting : FinderAttitude
     data object Unavailable : FinderAttitude
-    class Reading(val rotation: FloatArray, val reliable: Boolean) : FinderAttitude
+    class Reading(val rotation: FloatArray, val reliable: Boolean, val elapsedNanos: Long = 0) : FinderAttitude
 }
 
 internal fun FinderAttitude.guideRotation(correction: FinderCorrection?): FloatArray? {
@@ -176,7 +189,7 @@ internal fun listenToFinder(manager: SensorManager, update: (FinderAttitude) -> 
                     reliable = magneticAccuracy > SensorManager.SENSOR_STATUS_UNRELIABLE
                 }
             }
-            if (matrix.all { it.isFinite() }) update(FinderAttitude.Reading(matrix, reliable))
+            if (matrix.all { it.isFinite() }) update(FinderAttitude.Reading(matrix, reliable, event.timestamp))
         }
     }
     fun register(type: Int) = manager.getDefaultSensor(type)?.let {

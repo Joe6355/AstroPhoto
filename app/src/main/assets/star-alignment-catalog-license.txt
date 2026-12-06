@@ -1,0 +1,9 @@
+Star alignment catalogue derived from HYG Database v4.1 by David Nash (Astronexus).
+Source: https://github.com/astronexus/HYG-Database/blob/c7f7f883fe678cc7680169a50ccd7dcc49b060ce/hyg/CURRENT/hygdata_v41.csv
+Licence for this catalogue: Creative Commons Attribution-ShareAlike 4.0 International.
+https://creativecommons.org/licenses/by-sa/4.0/
+
+AstroPhoto selected stars through apparent magnitude 7.5, omitted the Sun, and packed
+J2000 right ascension and declination in brightness order. The file starts with a
+big-endian 32-bit count followed by pairs of big-endian 32-bit floats in degrees.
+Build script: tools/build-star-alignment-catalog.py

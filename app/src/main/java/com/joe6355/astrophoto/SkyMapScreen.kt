@@ -103,7 +103,7 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderC
                 Column(Modifier.weight(1f)) {
                     Text("За телефоном", style = MaterialTheme.typography.titleSmall)
                     val hint = when {
-                        live && correction != null -> "Перекрестие — направление камеры · по Луне"
+                        live && correction != null -> "Перекрестие — направление камеры · ${correction.source.label}"
                         live -> "Перекрестие — направление камеры"
                         else -> "Перетаскивайте карту"
                     }

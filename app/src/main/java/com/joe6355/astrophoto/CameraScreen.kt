@@ -80,11 +80,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -92,6 +94,16 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+
+private class CameraGuideSamples {
+    var latest: FinderAttitude.Reading? = null
+    var exposure: StarExposureSamples? = null
+
+    fun record(reading: FinderAttitude.Reading) {
+        latest = reading
+        exposure?.add(reading)
+    }
+}
 
 @Composable
 internal fun CameraScreen(
@@ -109,6 +121,10 @@ internal fun CameraScreen(
     val openedWithGuide = remember { skyGuide != null }
     val skyTarget = skyGuide?.target
     val finderFrame = remember { mutableStateOf<FinderFrame?>(null) }
+    val guideSamples = remember(skyGuide) { CameraGuideSamples() }
+    var starCorrection by remember(skyGuide) { mutableStateOf<FinderCorrection?>(null) }
+    var starAlignmentStatus by remember(skyGuide) { mutableStateOf<String?>(null) }
+    val activeGuide = skyGuide?.let { guide -> starCorrection?.let { guide.copy(correction = it) } ?: guide }
     val settingsStore = remember {
         CameraSettingsStore(context.applicationContext)
     }
@@ -658,8 +674,9 @@ internal fun CameraScreen(
             },
             onResult = { captureResult ->
                 captureResult.fold(
-                    onSuccess = { jpegBytes ->
+                    onSuccess = { frame ->
                         coroutineScope.launch {
+                            val jpegBytes = frame.jpegBytes
                             testShotStatus = "Анализ пробного кадра..."
                             val analysisResult = testShotProcessor.analyze(jpegBytes)
                             if (analysisResult.isFailure) {
@@ -727,6 +744,65 @@ internal fun CameraScreen(
                 )
             }
         )
+    }
+
+    fun alignGuideFromTestShot() {
+        val guide = activeGuide ?: return
+        val preview = previewViewHolder[0] ?: return
+        if (!showSkyMarker || finderFrame.value == null || capabilities?.supportsJpegCapture != true ||
+            testShotRunning || isCapturing || seriesRunning || darkFramesRunning) return
+        val started = SystemClock.elapsedRealtimeNanos()
+        val last = guideSamples.latest?.takeIf { started - it.elapsedNanos in 0..300_000_000L }
+        if (last == null) {
+            starAlignmentStatus = "Ждём показания датчиков"
+            return
+        }
+        val samples = StarExposureSamples(started, Instant.now()).also { it.add(last) }
+        guideSamples.exposure = samples
+        val previousTestShotStatus = testShotStatus
+        val holdStill = "Держите телефон неподвижно"
+        starAlignmentStatus = holdStill
+        testShotStatus = holdStill
+        testShotRunning = true
+        preview.captureTestJpeg(forStarAlignment = true) { captured ->
+            if (guideSamples.exposure !== samples) return@captureTestJpeg
+            guideSamples.exposure = null
+            coroutineScope.launch {
+                try {
+                    val frame = captured.getOrElse { error ->
+                        starAlignmentStatus = error.message ?: "Не удалось снять пробный кадр"
+                        return@launch
+                    }
+                    val timing = frame.starMetadata?.timing
+                    if (timing == null) {
+                        starAlignmentStatus = StarFrameAlignmentResult.Rejected.CAMERA_DATA_UNAVAILABLE.message
+                        return@launch
+                    }
+                    val pose = samples.pose(timing)
+                    if (pose == null) {
+                        starAlignmentStatus = "Повторите кадр, удерживая телефон неподвижно"
+                        return@launch
+                    }
+                    starAlignmentStatus = "Сопоставляем звёзды…"
+                    testShotStatus = starAlignmentStatus
+                    when (val result = testShotProcessor.alignStars(frame, pose, guide)) {
+                        is StarFrameAlignmentResult.Aligned -> {
+                            starCorrection = result.correction
+                            starAlignmentStatus = "Прицел уточнён по звёздам"
+                        }
+                        is StarFrameAlignmentResult.Rejected -> starAlignmentStatus = result.message
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w("AstroPhotoCapture", "Could not align the star test frame", error)
+                    starAlignmentStatus = "Не удалось уточнить прицел"
+                } finally {
+                    testShotStatus = previousTestShotStatus
+                    testShotRunning = false
+                }
+            }
+        }
     }
 
     fun adjustTestExposure(brighter: Boolean) {
@@ -1073,7 +1149,9 @@ internal fun CameraScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        if (skyGuide != null && showSkyMarker) CaptureSkyMarker(skyGuide, finderFrame, Modifier.fillMaxSize())
+        if (activeGuide != null && showSkyMarker) {
+            CaptureSkyMarker(activeGuide, finderFrame, Modifier.fillMaxSize(), onReading = guideSamples::record)
+        }
 
         tapFocusEvent?.let { event ->
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1121,40 +1199,54 @@ internal fun CameraScreen(
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = MaterialTheme.shapes.small
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .padding(end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = ::handleBack) {
-                    Text("Назад", color = MaterialTheme.colorScheme.onSurface)
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = ::handleBack) {
+                        Text("Назад", color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Съёмка",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when {
+                                seriesRunning -> "Кадр $seriesCurrentFrame из $seriesFrameCount"
+                                darkFramesRunning -> "Dark $darkFramesCurrent из $darkFramesCount"
+                                isCapturing -> captureStatus ?: "Съёмка…"
+                                skyGuide != null -> skyGuide.target.label
+                                else -> "${formatExposure(exposureTimeNs)} · ISO $iso"
+                            },
+                            modifier = if (skyGuide != null) Modifier.testTag("camera-guide-title") else Modifier,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (skyGuide != null && showSkyMarker) IconButton(onClick = onHideSkyMarker, enabled = !testShotRunning,
+                        modifier = Modifier.semantics { contentDescription = "Убрать метку" }) {
+                        Text("×", style = MaterialTheme.typography.titleLarge)
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Съёмка",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = when {
-                            seriesRunning -> "Кадр $seriesCurrentFrame из $seriesFrameCount"
-                            darkFramesRunning -> "Dark $darkFramesCurrent из $darkFramesCount"
-                            isCapturing -> captureStatus ?: "Съёмка…"
-                            skyGuide != null -> skyGuide.target.label
-                            else -> "${formatExposure(exposureTimeNs)} · ISO $iso"
-                        },
-                        modifier = if (skyGuide != null) Modifier.testTag("camera-guide-title") else Modifier,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (skyGuide != null && showSkyMarker) IconButton(onClick = onHideSkyMarker,
-                    modifier = Modifier.semantics { contentDescription = "Убрать метку" }) {
-                    Text("×", style = MaterialTheme.typography.titleLarge)
+                if (activeGuide != null && showSkyMarker && capabilities?.supportsJpegCapture == true) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = ::alignGuideFromTestShot, enabled = !captureBusy && finderFrame.value != null,
+                            modifier = Modifier.testTag("camera-star-frame-alignment")) {
+                            Text("Уточнить по кадру")
+                        }
+                        starAlignmentStatus?.let {
+                            Text(it, Modifier.weight(1f).testTag("camera-star-frame-status"),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             }
         }
