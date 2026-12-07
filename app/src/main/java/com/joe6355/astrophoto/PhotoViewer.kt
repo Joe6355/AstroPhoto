@@ -148,7 +148,7 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
             }
             .testTag("photo-viewport")
             .semantics {
-                val named = if (showStars) labels.filterNot { it.name.startsWith("HIP ") }.take(12) else emptyList()
+                val named = if (showStars) labels.filterNot { it.name.startsWith("HIP ") }.take(20) else emptyList()
                 contentDescription = if (named.isEmpty()) "Фотография ${source.displayName}"
                     else "Фотография ${source.displayName}. ${named.joinToString { it.name }}"
             }
