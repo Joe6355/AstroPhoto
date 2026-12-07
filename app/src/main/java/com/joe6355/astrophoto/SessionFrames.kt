@@ -888,6 +888,7 @@ private fun FrameViewerDialog(
             PhotoViewer(
                 source = imageSourceReference(frame.fileName, frame.displayPath, null,
                     frame.contentUri, frame.filePath),
+                annotateStars = frame.category == SessionFrameCategory.LIGHTS_JPEG,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)

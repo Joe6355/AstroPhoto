@@ -32,7 +32,7 @@ internal fun skyRay(azimuth: Double, altitude: Double): StarRay {
     return StarRay(cos(alt) * sin(az), cos(alt) * cos(az), sin(alt))
 }
 
-internal class StarAlignmentCatalogue private constructor(private val equatorial: List<StarRay>) {
+internal class StarAlignmentCatalogue private constructor(internal val equatorial: List<StarRay>) {
     fun around(place: PlannerPlace, instant: Instant, centre: StarRay, radiusDegrees: Double): List<StarRay> {
         val time = Time.fromMillisecondsSince1970(instant.toEpochMilli())
         val rotation = rotationEqjHor(time, place.observer)
@@ -78,7 +78,7 @@ private val pointTolerance = cos(pointToleranceRadians)
 private val pointChord = 2 * sin(pointToleranceRadians / 2)
 private val sameCentre = cos(Math.toRadians(1.2))
 
-private class StarBasis(first: StarRay, second: StarRay) {
+internal class StarBasis(first: StarRay, second: StarRay) {
     private val x = first
     private val y = (second - x * (second dot x)).unit()
     private val z = x cross y

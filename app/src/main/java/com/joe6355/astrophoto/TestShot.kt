@@ -196,12 +196,6 @@ class TestShotProcessor(private val context: Context) {
         )
     }
 
-    private fun Bitmap.toArgbPixelImage(): ArgbPixelImage {
-        val pixels = IntArray(width * height)
-        getPixels(pixels, 0, width, 0, 0, width, height)
-        return ArgbPixelImage(width, height, pixels)
-    }
-
     private fun calculateSharpness(image: ArgbPixelImage): Float {
         val width = image.width
         val height = image.height

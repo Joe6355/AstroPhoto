@@ -1450,7 +1450,8 @@ internal fun ProcessedResultViewer(
                 Text(result.fileName, style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            PhotoViewer(result.imageSource(), Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp))
+            PhotoViewer(result.imageSource(), Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
+                annotateStars = true)
             actionError?.let { Text(it, color = AstroColors.Error) }
             if (!compactActions) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { actionError = openResultInGallery(context, result) },

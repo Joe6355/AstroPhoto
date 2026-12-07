@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,6 +59,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,6 +74,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import com.joe6355.astrophoto.ui.AstroEmptyState
@@ -399,6 +404,10 @@ fun SessionsScreen(
     var refreshKey by remember { mutableIntStateOf(0) }
     var selectedTarget by rememberSaveable { mutableStateOf<PlannerTarget?>(null) }
     var showTargets by remember { mutableStateOf(false) }
+    var openedPhoto by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val selectPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) openedPhoto = uri
+    }
     val mediaReadPermissions = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
             Manifest.permission.READ_MEDIA_IMAGES,
@@ -448,6 +457,9 @@ fun SessionsScreen(
                 .fillMaxSize()
                 .padding(horizontal = AstroSpacing.Lg)
         ) {
+        TextButton(onClick = { selectPhoto.launch("image/jpeg") }, modifier = Modifier.align(Alignment.End)) {
+            Text("Открыть JPEG")
+        }
         statusMessage?.let {
             Text(
                 text = it,
@@ -534,7 +546,33 @@ fun SessionsScreen(
         }
         }
     }
+    openedPhoto?.let { uri -> SavedPhotoDialog(uri) { openedPhoto = null } }
+}
 
+@Composable
+private fun SavedPhotoDialog(uri: Uri, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val source by produceState<ImageSourceReference?>(null, uri) {
+        val name = withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            }.getOrNull()
+        }
+        value = ImageSourceReference(name ?: "Фото JPEG", null, uri.toString(), null)
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(AstroColors.Background).safeDrawingPadding().padding(16.dp)) {
+            TextButton(onClick = onDismiss) { Text("Назад") }
+            val photo = source
+            if (photo != null) {
+                Text(photo.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                PhotoViewer(photo, Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), annotateStars = true)
+            } else {
+                AstroLoadingState("Открываем фото…", Modifier.weight(1f))
+            }
+        }
+    }
 }
 
 @Composable

@@ -14,15 +14,19 @@ internal fun readProfileFocalLengthPixels(context: Context, frame: SessionFrame,
         val stream = frame.contentUri?.let { context.contentResolver.openInputStream(it.toUri()) }
             ?: frame.filePath?.let { File(it).inputStream() }
         stream?.use { source ->
-            val exif = ExifInterface(source)
-            // A digital crop needs its own calibration; do not infer it from the lens tag.
-            val zoom = exif.getAttributeDouble(ExifInterface.TAG_DIGITAL_ZOOM_RATIO, 0.0)
-            if (!zoom.isFinite() || zoom != 0.0 && kotlin.math.abs(zoom - 1.0) > 0.001) return@use null
-            PerspectiveRotationGeometry.from35mmEquivalent(width, height,
-                exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0.0))?.focalPixels
+            val focal = ExifInterface(source).uncroppedEquivalentFocalLength() ?: return@use null
+            PerspectiveRotationGeometry.from35mmEquivalent(width, height, focal)?.focalPixels
         }
     } catch (error: Exception) {
         if (error is CancellationException) throw error
         null
     }
+}
+
+internal fun ExifInterface.uncroppedEquivalentFocalLength(): Double? {
+    // A digital crop needs a different field of view from the lens tag.
+    val zoom = getAttributeDouble(ExifInterface.TAG_DIGITAL_ZOOM_RATIO, 0.0)
+    if (!zoom.isFinite() || zoom != 0.0 && kotlin.math.abs(zoom - 1.0) > 0.001) return null
+    return getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0.0)
+        .takeIf { it.isFinite() && it > 0.0 }
 }

@@ -6,4 +6,9 @@ https://creativecommons.org/licenses/by-sa/4.0/
 AstroPhoto selected stars through apparent magnitude 7.5, omitted the Sun, and packed
 J2000 right ascension and declination in brightness order. The file starts with a
 big-endian 32-bit count followed by pairs of big-endian 32-bit floats in degrees.
+
+The same licence applies to photo-star-patterns.bin and photo-star-names.tsv.
+AstroPhoto indexed nearby, non-degenerate J2000 triangles from stars through magnitude
+5.8, with sides rounded down to half-degree bins. The accompanying name table uses
+HYG common names and HIP numbers, with Russian translations for selected common names.
 Build script: tools/build-star-alignment-catalog.py

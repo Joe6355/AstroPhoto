@@ -21,11 +21,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import java.util.Locale
 import kotlin.math.pow
@@ -39,16 +42,18 @@ internal class PhotoViewState {
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun PhotoViewControls(state: PhotoViewState, modifier: Modifier = Modifier,
-    onNativeSize: (() -> Unit)? = null, compact: Boolean = false) {
+    onNativeSize: (() -> Unit)? = null, compact: Boolean = false,
+    starControl: (@Composable () -> Unit)? = null) {
     Column(modifier) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = state::reset) { Text("Вписать") }
-            if (onNativeSize != null) TextButton(onClick = onNativeSize) { Text("1:1") }
-            FilterChip(selected = state.exposure > 0f,
-                onClick = { state.exposure = if (state.exposure > 0f) 0f else 3f },
-                label = { Text("Подсветка") })
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = state::reset, modifier = Modifier.align(Alignment.CenterVertically)) { Text("Вписать") }
+            if (onNativeSize != null) TextButton(onClick = onNativeSize,
+                modifier = Modifier.align(Alignment.CenterVertically)) { Text("1:1") }
+            FilterChip(selected = state.exposure > 0f, modifier = Modifier.align(Alignment.CenterVertically),
+                onClick = { state.exposure = if (state.exposure > 0f) 0f else 3f }, label = { Text("Подсветка") })
+            if (starControl != null) Box(Modifier.align(Alignment.CenterVertically)) { starControl() }
         }
         if (state.exposure > 0f) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -63,17 +68,27 @@ internal fun PhotoViewControls(state: PhotoViewState, modifier: Modifier = Modif
     }
 }
 
+private sealed interface PhotoStarStatus {
+    data class Identified(val solution: PhotoStarSolution) : PhotoStarStatus
+    data object Unconfirmed : PhotoStarStatus
+    data object Unavailable : PhotoStarStatus
+}
+
 /** Decodes the visible area again as zoom changes, rather than enlarging a thumbnail. */
 @Composable
 internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modifier,
     state: PhotoViewState = remember(source) { PhotoViewState() }, showControls: Boolean = true,
-    gesturesEnabled: Boolean = true) {
+    gesturesEnabled: Boolean = true, annotateStars: Boolean = false) {
     val context = LocalContext.current
     var decoder by remember(source) { mutableStateOf<PhotoRegionSource?>(null) }
     var overview by remember(source) { mutableStateOf<PhotoTile?>(null) }
     var tile by remember(source) { mutableStateOf<PhotoTile?>(null) }
     var error by remember(source) { mutableStateOf<String?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    var showStars by remember(source) { mutableStateOf(false) }
+    var starStatus by remember(source) { mutableStateOf<PhotoStarStatus?>(null) }
+    val labels = (starStatus as? PhotoStarStatus.Identified)?.solution?.labels.orEmpty()
+    val starOverlay = remember { PhotoStarOverlay() }
     val dimensions = decoder?.orientedSize ?: IntSize(1, 1)
     val viewport = PhotoViewport(dimensions, viewportSize, state.zoom, state.focus)
 
@@ -104,6 +119,15 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
         catch (failure: OutOfMemoryError) { error = "Недостаточно памяти для детализации" }
         catch (failure: Exception) { error = "Не удалось прочитать этот участок изображения" }
     }
+    LaunchedEffect(decoder, annotateStars, showStars) {
+        val current = decoder ?: return@LaunchedEffect
+        if (!annotateStars || !showStars || starStatus != null) return@LaunchedEffect
+        starStatus = try {
+            recognizePhotoStars(context.assets, current)?.let { PhotoStarStatus.Identified(it) } ?: PhotoStarStatus.Unconfirmed
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: OutOfMemoryError) { PhotoStarStatus.Unavailable }
+        catch (_: Exception) { PhotoStarStatus.Unavailable }
+    }
     val currentViewport by rememberUpdatedState(viewport)
     val gain = 2.0.pow(state.exposure.toDouble()).toFloat()
     val paint = remember(gain) { Paint().apply {
@@ -123,7 +147,11 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 viewportSize = newSize
             }
             .testTag("photo-viewport")
-            .semantics { contentDescription = "Фотография ${source.displayName}" }
+            .semantics {
+                val named = if (showStars) labels.filterNot { it.name.startsWith("HIP ") }.take(12) else emptyList()
+                contentDescription = if (named.isEmpty()) "Фотография ${source.displayName}"
+                    else "Фотография ${source.displayName}. ${named.joinToString { it.name }}"
+            }
             .then(if (gesturesEnabled) Modifier.pointerInput(state, source) {
                 detectTapGestures(onDoubleTap = { point ->
                     val current = currentViewport
@@ -150,6 +178,9 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                     canvas.drawBitmap(part.bitmap, null, RectF(part.region), paint)
                 }
                 canvas.restore()
+                if (showStars && labels.isNotEmpty()) {
+                    starOverlay.draw(canvas, labels, current, viewport, size.width, size.height, 1.dp.toPx(), 12.sp.toPx())
+                }
             }
             if (overview == null && error == null) CircularProgressIndicator()
             error?.let { Text(it, color = MaterialTheme.colorScheme.error,
@@ -169,8 +200,20 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.align(Alignment.TopCenter).background(Color.Black).padding(6.dp))
         }
-        if (showControls) PhotoViewControls(state, onNativeSize = if (decoder == null) null else ({
-            state.zoom = maxOf(1f, 1f / viewport.fitScale)
-        }))
+        if (showControls) {
+            PhotoViewControls(state, onNativeSize = if (decoder == null) null else ({
+                state.zoom = maxOf(1f, 1f / viewport.fitScale)
+            }), starControl = if (annotateStars) ({
+                FilterChip(selected = showStars, enabled = decoder != null, onClick = { showStars = !showStars },
+                    modifier = Modifier.testTag("photo-stars"), label = { Text("Звёзды") })
+            }) else null)
+            if (annotateStars && showStars) Text(when (val status = starStatus) {
+                null -> "Ищем звёзды…"
+                PhotoStarStatus.Unconfirmed -> "Не удалось подтвердить звёзды на снимке"
+                PhotoStarStatus.Unavailable -> "Не удалось проанализировать фото"
+                is PhotoStarStatus.Identified -> "Распознано звёзд: ${status.solution.matchedStars}"
+            }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("photo-stars-status")
+                .semantics { liveRegion = LiveRegionMode.Polite })
+        }
     }
 }

@@ -18,7 +18,8 @@ internal data class PhotoTile(val bitmap: Bitmap, val region: Rect, val sample: 
 /** The decoder and its encoded source belong to one viewer and are closed with that viewer. */
 internal class PhotoRegionSource private constructor(
     private val decoder: BitmapRegionDecoder,
-    val orientation: Int
+    val orientation: Int,
+    val equivalentFocalLength: Double?
 ) : Closeable {
     val rawSize = IntSize(decoder.width, decoder.height)
     val orientationMatrix = photoOrientationMatrix(rawSize.width, rawSize.height, orientation)
@@ -67,14 +68,15 @@ internal class PhotoRegionSource private constructor(
         @Suppress("DEPRECATION") // InputStream overload supports minSdk 26.
         fun open(context: Context, reference: ImageSourceReference): PhotoRegionSource {
             val resolver = ProcessedImageSourceResolver(context)
-            val orientation = resolver.openInputStream(reference)?.use { stream ->
-                runCatching { ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL) }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-            } ?: throw FileNotFoundException(reference.displayName)
+            val exif = resolver.openInputStream(reference)?.use { stream ->
+                runCatching { ExifInterface(stream) }.getOrNull()
+            }
+            val orientation = exif?.getAttributeInt(ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL) ?: ExifInterface.ORIENTATION_NORMAL
             val decoder = resolver.openInputStream(reference)?.use {
                 BitmapRegionDecoder.newInstance(it, false)
             } ?: throw FileNotFoundException(reference.displayName)
-            return try { PhotoRegionSource(decoder, orientation.coerceIn(1, 8)) }
+            return try { PhotoRegionSource(decoder, orientation.coerceIn(1, 8), exif?.uncroppedEquivalentFocalLength()) }
             catch (error: Throwable) { decoder.recycle(); throw error }
         }
     }
