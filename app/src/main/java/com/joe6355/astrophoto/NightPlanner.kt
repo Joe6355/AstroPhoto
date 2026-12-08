@@ -93,7 +93,47 @@ internal enum class PlannerTarget(val label: String, private val direction: Sphe
     ALPHA_CENTAURI("Альфа Центавра", 5459),
     SPICA("Спика", 5056),
     POLLUX("Поллукс", 2990),
-    CASTOR("Кастор", 2891);
+    CASTOR("Кастор", 2891),
+    // Additional chart objects and figures (see sky-catalogue-credits.txt).
+    URSA_MINOR("Малая Медведица", SkyPattern.URSA_MINOR),
+    DRACO("Дракон", SkyPattern.DRACO),
+    BOOTES("Волопас", SkyPattern.BOOTES),
+    CORONA_BOREALIS("Северная Корона", SkyPattern.CORONA_BOREALIS),
+    HERCULES("Геркулес", SkyPattern.HERCULES),
+    LYRA("Лира", SkyPattern.LYRA),
+    CEPHEUS("Цефей", SkyPattern.CEPHEUS),
+    PERSEUS("Персей", SkyPattern.PERSEUS),
+    ANDROMEDA_CONSTELLATION("Андромеда", SkyPattern.ANDROMEDA_CONSTELLATION),
+    AURIGA("Возничий", SkyPattern.AURIGA),
+    GEMINI("Близнецы", SkyPattern.GEMINI),
+    TAURUS("Телец", SkyPattern.TAURUS),
+    AQUILA("Орёл", SkyPattern.AQUILA),
+    PEGASUS("Пегас", SkyPattern.PEGASUS),
+    DELPHINUS("Дельфин", SkyPattern.DELPHINUS),
+    SAGITTA("Стрела", SkyPattern.SAGITTA),
+    LACERTA("Ящерица", SkyPattern.LACERTA),
+    TRIANGULUM("Треугольник", SkyPattern.TRIANGULUM),
+    SCUTUM("Щит", SkyPattern.SCUTUM),
+    ARIES("Овен", SkyPattern.ARIES),
+    M2("Шаровое скопление M2", 21.5575028, -0.8233056), // NGC7089
+    M3("Шаровое скопление M3", 13.7031194, 28.3754444), // NGC5272
+    M5("Шаровое скопление M5", 15.3093750, 2.0826944), // NGC5904
+    M8("Туманность Лагуна M8", 18.0614639, -24.3801667), // NGC6523
+    M13("Скопление Геркулеса M13", 16.6948972, 36.4613056), // NGC6205
+    M15("Шаровое скопление M15", 21.4995500, 12.1668333), // NGC7078
+    M17("Туманность Омега M17", 18.3464194, -16.1715278), // NGC6618
+    M20("Трёхраздельная туманность M20", 18.0450306, -22.9718889), // NGC6514
+    M27("Туманность Гантель M27", 19.9934389, 22.7210278), // NGC6853
+    M33("Галактика Треугольника M33", 1.5641361, 30.6602222), // NGC0598
+    M35("Скопление M35", 6.1514056, 24.3386389), // NGC2168
+    M36("Скопление M36", 5.6049278, 34.1407500), // NGC1960
+    M37("Скопление M37", 5.8717639, 32.5530000), // NGC2099
+    M38("Скопление M38", 5.4784694, 35.8549167), // NGC1912
+    M41("Скопление M41", 6.7666500, -20.7542222), // NGC2287
+    M57("Туманность Кольцо M57", 18.8930583, 33.0285833), // NGC6720
+    M81("Галактика Боде M81", 9.9258806, 69.0653056), // NGC3031
+    M82("Галактика Сигара M82", 9.9313139, 69.6793889), // NGC3034
+    M92("Шаровое скопление M92", 17.2853528, 43.1365278); // NGC6341
 
     constructor(label: String, raHours: Double, decDegrees: Double) : this(label, Spherical(decDegrees, 15 * raHours, 1.0))
     constructor(label: String, body: Body) : this(label, null, body)

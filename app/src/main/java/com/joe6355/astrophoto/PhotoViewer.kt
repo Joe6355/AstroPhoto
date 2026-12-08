@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -78,6 +79,7 @@ private sealed interface PhotoStarStatus {
 
 /** Decodes the visible area again as zoom changes, rather than enlarging a thumbnail. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modifier,
     state: PhotoViewState = remember(source) { PhotoViewState() }, showControls: Boolean = true,
     gesturesEnabled: Boolean = true, annotateStars: Boolean = false, initialFigure: String? = null) {
@@ -89,6 +91,8 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var showStars by remember(source, initialFigure) { mutableStateOf(initialFigure != null) }
     var selectedFigure by remember(source, initialFigure) { mutableStateOf(initialFigure) }
+    var showStarNames by rememberSaveable(source) { mutableStateOf(true) }
+    var showFigureLines by rememberSaveable(source) { mutableStateOf(true) }
     var starStatus by remember(source) { mutableStateOf<PhotoStarStatus?>(null) }
     val annotations = (starStatus as? PhotoStarStatus.Identified)?.solution?.takeIf { showStars }
     val annotationsVisible by rememberUpdatedState(annotations != null)
@@ -159,7 +163,8 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
             .testTag("photo-viewport")
             .semantics {
                 val figures = annotations?.figures.orEmpty().map { it.name }
-                val stars = annotations?.labels.orEmpty().filterNot { it.name.startsWith("HIP ") }.take(20).map { it.name }
+                val stars = if (showStarNames) annotations?.labels.orEmpty().filterNot { it.name.startsWith("HIP ") }
+                    .take(20).map { it.name } else emptyList()
                 contentDescription = (listOf("Фотография ${source.displayName}") + figures + stars).joinToString(". ")
                 selectedFigure?.takeIf { it in figures }?.let { stateDescription = "Выделено: $it" }
                 customActions = figures.map { name ->
@@ -201,7 +206,7 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 canvas.restore()
                 annotations?.let {
                     starOverlay.draw(canvas, it, current, viewport, size.width, size.height, 1.dp.toPx(), 12.sp.toPx(),
-                        selectedFigure = selectedFigure)
+                        selectedFigure = selectedFigure, includeStars = showStarNames, includeLines = showFigureLines)
                 }
             }
             if (overview == null && error == null) CircularProgressIndicator()
@@ -239,8 +244,17 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 is PhotoStarStatus.Identified -> "Распознано звёзд: ${status.solution.matchedStars}"
             }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("photo-stars-status")
                 .semantics { liveRegion = LiveRegionMode.Polite })
+            if (!annotations?.figures.isNullOrEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = showStarNames, onClick = { showStarNames = !showStarNames },
+                        label = { Text("Имена звёзд") }, modifier = Modifier.testTag("photo-star-names"))
+                    FilterChip(selected = showFigureLines, onClick = { showFigureLines = !showFigureLines },
+                        label = { Text("Линии созвездий") }, modifier = Modifier.testTag("photo-figure-lines"))
+                }
+            }
             if (annotateStars) key(source) {
-                PhotoAnnotationActions(source, annotations?.takeIf { it.labels.isNotEmpty() || it.figures.isNotEmpty() })
+                PhotoAnnotationActions(source, annotations?.takeIf { it.labels.isNotEmpty() || it.figures.isNotEmpty() },
+                    showStarNames, showFigureLines)
             }
         }
     }

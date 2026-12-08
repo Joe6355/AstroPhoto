@@ -35,7 +35,7 @@ internal fun annotationFileName(source: ImageSourceReference): String =
 
 /** Encode upright source pixels in bounded decode tiles and draw the same overlay as the viewer. */
 internal suspend fun renderAnnotatedJpeg(context: Context, source: ImageSourceReference,
-    solution: PhotoStarSolution, includeStars: Boolean): File = withContext(Dispatchers.IO) {
+    solution: PhotoStarSolution, includeStars: Boolean, includeLines: Boolean = true): File = withContext(Dispatchers.IO) {
     val cache = File(context.cacheDir, ANNOTATION_CACHE)
     check(cache.isDirectory || cache.mkdirs() || cache.isDirectory)
     val expired = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
@@ -64,7 +64,7 @@ internal suspend fun renderAnnotatedJpeg(context: Context, source: ImageSourceRe
                 canvas.restore()
                 val unit = (minOf(size.width, size.height) / 400f).coerceAtLeast(0.25f)
                 PhotoStarOverlay().draw(canvas, solution, decoder, PhotoViewport(size, size), size.width.toFloat(),
-                    size.height.toFloat(), unit, 12 * unit, includeStars = includeStars)
+                    size.height.toFloat(), unit, 12 * unit, includeStars = includeStars, includeLines = includeLines)
                 currentCoroutineContext().ensureActive()
                 file.outputStream().buffered().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
             } finally { bitmap.recycle() }
@@ -98,11 +98,12 @@ internal suspend fun saveAnnotatedJpeg(context: Context, file: File, name: Strin
 }
 
 @Composable
-internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: PhotoStarSolution?) {
+internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: PhotoStarSolution?,
+    showStarNames: Boolean, showFigureLines: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var dialog by remember(source) { mutableStateOf(false) }
-    var includeStars by rememberSaveable(source.displayName) { mutableStateOf(true) }
+    var includeStars by rememberSaveable(source.displayName, showStarNames) { mutableStateOf(showStarNames) }
     var busy by remember(source) { mutableStateOf(false) }
     var message by remember(source) { mutableStateOf<String?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf<String?>(null) }
@@ -136,7 +137,7 @@ internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: Phot
             var file: File? = null
             var retain = false
             try {
-                val rendered = renderAnnotatedJpeg(context, source, annotations, stars)
+                val rendered = renderAnnotatedJpeg(context, source, annotations, stars, includeLines = showFigureLines)
                 file = rendered
                 if (share) {
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", rendered, name)

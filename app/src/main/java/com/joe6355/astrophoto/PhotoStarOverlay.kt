@@ -31,7 +31,7 @@ internal class PhotoStarOverlay {
 
     fun draw(canvas: Canvas, solution: PhotoStarSolution, source: PhotoRegionSource, viewport: PhotoViewport,
         width: Float, height: Float, dp: Float, textSize: Float, selectedFigure: String? = null,
-        includeStars: Boolean = true) {
+        includeStars: Boolean = true, includeLines: Boolean = true) {
         ink.textSize = textSize
         ink.strokeWidth = dp
         figureText.textSize = textSize
@@ -92,12 +92,14 @@ internal class PhotoStarOverlay {
             figureLine.alpha = if (dimmed) 72 else 219
             figureShadow.alpha = if (dimmed) 74 else 221
             figureLine.strokeWidth = if (name == highlighted?.name) 2.4f * dp else 1.5f * dp
-            for ((start, end) in lines) {
-                canvas.drawLine(start.x, start.y, end.x, end.y, figureShadow)
-                canvas.drawLine(start.x, start.y, end.x, end.y, figureLine)
-            }
             val visible = lines.flatMap { (start, end) -> listOf(start, end) }.distinct().filter(::isVisible)
-            for (point in visible) canvas.drawCircle(point.x, point.y, 1.7f * dp, figureLine)
+            if (includeLines) {
+                for ((start, end) in lines) {
+                    canvas.drawLine(start.x, start.y, end.x, end.y, figureShadow)
+                    canvas.drawLine(start.x, start.y, end.x, end.y, figureLine)
+                }
+                for (point in visible) canvas.drawCircle(point.x, point.y, 1.7f * dp, figureLine)
+            }
             if (visible.size < 2) return@mapNotNull null
             val left = visible.minOf { it.x }
             val right = visible.maxOf { it.x }

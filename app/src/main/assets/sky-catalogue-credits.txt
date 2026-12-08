@@ -1,0 +1,16 @@
+AstroPhoto extended sky catalogue
+
+Selected line figures from the Modern sky culture by the Stellarium team.
+Source: https://github.com/Stellarium/stellarium/blob/daace2add6a1bf886e8ee1934f51e9c69f818d18/skycultures/modern/index.json
+Authors and licence: https://github.com/Stellarium/stellarium/blob/daace2add6a1bf886e8ee1934f51e9c69f818d18/skycultures/modern/description.md#license
+Adapted by selecting 20 figures, translating names into Russian and mapping HIP IDs to AstroPhoto star IDs.
+
+Additional stellar coordinates and magnitudes selected from HYG v4.1 by David Nash (Astronexus).
+See star-alignment-catalog-license.txt for its source and attribution.
+
+Selected Messier object centres from OpenNGC by Mattia Verga.
+Source: https://github.com/mattiaverga/OpenNGC/blob/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/database_files/NGC.csv
+Adapted by selecting objects, converting J2000 positions to decimal hours and degrees, and using Russian labels.
+
+These adapted catalogue data are licensed under Creative Commons Attribution-ShareAlike 4.0 International.
+https://creativecommons.org/licenses/by-sa/4.0/
