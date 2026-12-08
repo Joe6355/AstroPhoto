@@ -1,0 +1,11 @@
+# AstroPhoto 0.10.9 — созвездия на сохранённых фото
+
+Кнопка «Звёзды» в просмотре JPEG показывает имена звёзд и контуры фигур из карты неба. Линии соединяют найденные на фото звёзды и перемещаются вместе со снимком при зуме. На кадре с Ковшом отображается подпись «Большая Медведица». Фигура появляется, когда подтверждены хотя бы два её отрезка. Доступны восемь фигур из карты. [Сопоставление контуров](../app/src/main/java/com/joe6355/astrophoto/PhotoSkyFigures.kt) · [Отрисовка](../app/src/main/java/com/joe6355/astrophoto/PhotoStarOverlay.kt) · [Экран просмотра](../app/src/main/java/com/joe6355/astrophoto/PhotoViewer.kt).
+
+## Проверка и установка
+
+- Прошли 22 профильных JVM-теста. Новый тест проверил семь отрезков Ковша и фрагмент фигуры при отсутствующей звезде. Сборка подписанного APK и `lintVitalRelease` прошли. [Тест контуров](../app/src/test/java/com/joe6355/astrophoto/PhotoStarMatcherTest.kt) · [Журнал тестов](../artifacts/photo-constellations-2026-12-08/gradle-tests.log).
+- Подписанная `0.10.9` с кодом `20` установлена поверх `0.10.8` на Redmi Note 12 с Android 13. Совпали SHA-256 установленного APK и всех 1374 общих файлов AstroPhoto, UID, идентификаторы каталогов данных и версии соседних вариантов. Содержимое закрытых каталогов пакета недоступно для побайтовой сверки. [Установка](../artifacts/photo-constellations-2026-12-08/redmi-0109/install.txt) · [Запуск](../artifacts/photo-constellations-2026-12-08/redmi-0109/launch.txt).
+- На исходном JPEG `river-b-11` видны линии Ковша, название «Большая Медведица» и имена семи звёзд. Проверены масштаб 1:1 и переключатель подписей. SHA-256 исходного JPEG после просмотра совпал. Кадр оставлен открытым на телефоне. [Кадр на Redmi](../artifacts/photo-constellations-2026-12-08/redmi-0109/constellation-fit.png) · [Масштаб 1:1](../artifacts/photo-constellations-2026-12-08/redmi-0109/constellation-zoom.png) · [Результат](../artifacts/photo-constellations-2026-12-08/redmi-0109/viewport-check.txt).
+
+Подписанный APK собран из `e5b7e6d` для `com.joe6355.astrophoto`. SHA-256 `0ac8d14ff8d456e0ed5bfd4aef81c8cc6b6e177f7d6dfb9ce5b8f9fb61e011d4`. [APK](../artifacts/pc-signed-release-20261208_051110/AstroPhoto-0.10.9.apk) · [Метаданные](../artifacts/pc-signed-release-20261208_051110/candidate.json).
