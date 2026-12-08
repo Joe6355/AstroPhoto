@@ -23,10 +23,15 @@ internal class PhotoStarOverlay {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
-    private data class Mark(val point: PointF, val name: String)
+    private data class Mark(val point: PointF, val name: String, val dimmed: Boolean)
+    private var titleHits = emptyList<Pair<String, RectF>>()
+
+    fun figureAt(x: Float, y: Float): String? =
+        titleHits.firstOrNull { (_, bounds) -> bounds.contains(x, y) }?.first
 
     fun draw(canvas: Canvas, solution: PhotoStarSolution, source: PhotoRegionSource, viewport: PhotoViewport,
-        width: Float, height: Float, dp: Float, textSize: Float) {
+        width: Float, height: Float, dp: Float, textSize: Float, selectedFigure: String? = null,
+        includeStars: Boolean = true) {
         ink.textSize = textSize
         ink.strokeWidth = dp
         figureText.textSize = textSize
@@ -46,11 +51,15 @@ internal class PhotoStarOverlay {
         }
         fun isVisible(point: PointF) = point.x in 0f..width && point.y in 0f..height
 
-        val labels = solution.labels
+        val labels = if (includeStars) solution.labels else emptyList()
+        val highlighted = solution.figures.firstOrNull { it.name == selectedFigure }
+        val selectedPoints = highlighted?.lines.orEmpty().flatMap { listOf(it.start, it.end) }.toSet()
         val showCatalogueNumbers = viewport.zoom >= 1.7f || labels.all { it.name.startsWith("HIP ") }
         val marks = labels.mapNotNull { label ->
             if (!showCatalogueNumbers && label.name.startsWith("HIP ")) return@mapNotNull null
-            screenPoint(label.x, label.y).takeIf(::isVisible)?.let { Mark(it, label.name) }
+            screenPoint(label.x, label.y).takeIf(::isVisible)?.let {
+                Mark(it, label.name, highlighted != null && PhotoPoint(label.x, label.y) !in selectedPoints)
+            }
         }
         val figures = solution.figures.map { figure ->
             figure.name to figure.lines.map { (start, end) ->
@@ -79,6 +88,10 @@ internal class PhotoStarOverlay {
         val figureFont = figureText.fontMetrics
         val titleHeight = figureFont.descent - figureFont.ascent + padding
         val titles = figures.mapNotNull { (name, lines) ->
+            val dimmed = highlighted != null && name != highlighted.name
+            figureLine.alpha = if (dimmed) 72 else 219
+            figureShadow.alpha = if (dimmed) 74 else 221
+            figureLine.strokeWidth = if (name == highlighted?.name) 2.4f * dp else 1.5f * dp
             for ((start, end) in lines) {
                 canvas.drawLine(start.x, start.y, end.x, end.y, figureShadow)
                 canvas.drawLine(start.x, start.y, end.x, end.y, figureLine)
@@ -100,6 +113,12 @@ internal class PhotoStarOverlay {
             )
             placeLabel(choices, titleWidth, titleHeight)?.let { name to it }
         }
+        titleHits = titles.map { (name, box) -> name to RectF(box).apply { inset(-4 * dp, -4 * dp) } }
+
+        fun useStarOpacity(mark: Mark) {
+            ink.alpha = if (mark.dimmed) 88 else 255
+            backdrop.alpha = if (mark.dimmed) 100 else 230
+        }
 
         val placed = mutableListOf<Pair<Mark, RectF>>()
         for (mark in marks) {
@@ -118,11 +137,13 @@ internal class PhotoStarOverlay {
             placed += mark to box
         }
         for ((mark, box) in placed) {
+            useStarOpacity(mark)
             val x = mark.point.x
             val y = mark.point.y
             canvas.drawLine(x, y, x.coerceIn(box.left, box.right), y.coerceIn(box.top, box.bottom), ink)
         }
         for (mark in marks) {
+            useStarOpacity(mark)
             val x = mark.point.x
             val y = mark.point.y
             canvas.drawCircle(x, y, 4 * dp, backdrop)
@@ -131,10 +152,14 @@ internal class PhotoStarOverlay {
             ink.style = Paint.Style.FILL
         }
         for ((mark, box) in placed) {
+            useStarOpacity(mark)
             canvas.drawRoundRect(box, 3 * dp, 3 * dp, backdrop)
             canvas.drawText(mark.name, box.left + padding, box.top + padding / 2 - font.ascent, ink)
         }
         for ((name, box) in titles) {
+            val dimmed = highlighted != null && name != highlighted.name
+            backdrop.alpha = if (dimmed) 100 else 230
+            figureText.alpha = if (dimmed) 110 else 255
             canvas.drawRoundRect(box, 3 * dp, 3 * dp, backdrop)
             canvas.drawText(name, box.left + padding, box.top + padding / 2 - figureFont.ascent, figureText)
         }

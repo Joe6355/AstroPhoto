@@ -296,7 +296,7 @@ internal fun processedImagesCollection(
         }
     }
 
-private fun normalizeMediaStoreRelativePath(path: String?): String? = path
+internal fun normalizeMediaStoreRelativePath(path: String?): String? = path
     ?.replace('\\', '/')
     ?.trim()
     ?.trimStart('/')

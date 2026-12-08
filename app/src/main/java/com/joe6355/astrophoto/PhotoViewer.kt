@@ -21,8 +21,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -78,16 +80,18 @@ private sealed interface PhotoStarStatus {
 @Composable
 internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modifier,
     state: PhotoViewState = remember(source) { PhotoViewState() }, showControls: Boolean = true,
-    gesturesEnabled: Boolean = true, annotateStars: Boolean = false) {
+    gesturesEnabled: Boolean = true, annotateStars: Boolean = false, initialFigure: String? = null) {
     val context = LocalContext.current
     var decoder by remember(source) { mutableStateOf<PhotoRegionSource?>(null) }
     var overview by remember(source) { mutableStateOf<PhotoTile?>(null) }
     var tile by remember(source) { mutableStateOf<PhotoTile?>(null) }
     var error by remember(source) { mutableStateOf<String?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    var showStars by remember(source) { mutableStateOf(false) }
+    var showStars by remember(source, initialFigure) { mutableStateOf(initialFigure != null) }
+    var selectedFigure by remember(source, initialFigure) { mutableStateOf(initialFigure) }
     var starStatus by remember(source) { mutableStateOf<PhotoStarStatus?>(null) }
     val annotations = (starStatus as? PhotoStarStatus.Identified)?.solution?.takeIf { showStars }
+    val annotationsVisible by rememberUpdatedState(annotations != null)
     val starOverlay = remember { PhotoStarOverlay() }
     val dimensions = decoder?.orientedSize ?: IntSize(1, 1)
     val viewport = PhotoViewport(dimensions, viewportSize, state.zoom, state.focus)
@@ -123,7 +127,13 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
         val current = decoder ?: return@LaunchedEffect
         if (!annotateStars || !showStars || starStatus != null) return@LaunchedEffect
         starStatus = try {
-            recognizePhotoStars(context.assets, current)?.let { PhotoStarStatus.Identified(it) } ?: PhotoStarStatus.Unconfirmed
+            val recognized = recognizePhotoStars(context.assets, current)
+            if (recognized == null) PhotoStarStatus.Unconfirmed else {
+                withContext(Dispatchers.IO) {
+                    runCatching { PhotoFigureJournal.record(context, source, recognized.figures.map { it.name }.toSet()) }
+                }
+                PhotoStarStatus.Identified(recognized)
+            }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: OutOfMemoryError) { PhotoStarStatus.Unavailable }
         catch (_: Exception) { PhotoStarStatus.Unavailable }
@@ -151,9 +161,20 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 val figures = annotations?.figures.orEmpty().map { it.name }
                 val stars = annotations?.labels.orEmpty().filterNot { it.name.startsWith("HIP ") }.take(20).map { it.name }
                 contentDescription = (listOf("Фотография ${source.displayName}") + figures + stars).joinToString(". ")
+                selectedFigure?.takeIf { it in figures }?.let { stateDescription = "Выделено: $it" }
+                customActions = figures.map { name ->
+                    CustomAccessibilityAction(if (selectedFigure == name) "Снять выделение: $name" else "Выделить: $name") {
+                        selectedFigure = name.takeUnless { it == selectedFigure }
+                        true
+                    }
+                }
             }
             .then(if (gesturesEnabled) Modifier.pointerInput(state, source) {
-                detectTapGestures(onDoubleTap = { point ->
+                detectTapGestures(onTap = { point ->
+                    if (annotationsVisible) {
+                        selectedFigure = starOverlay.figureAt(point.x, point.y).takeUnless { it == selectedFigure }
+                    }
+                }, onDoubleTap = { point ->
                     val current = currentViewport
                     if (state.zoom > 1.01f) state.reset()
                     else state.apply(current.transform(point, Offset.Zero,
@@ -179,7 +200,8 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 }
                 canvas.restore()
                 annotations?.let {
-                    starOverlay.draw(canvas, it, current, viewport, size.width, size.height, 1.dp.toPx(), 12.sp.toPx())
+                    starOverlay.draw(canvas, it, current, viewport, size.width, size.height, 1.dp.toPx(), 12.sp.toPx(),
+                        selectedFigure = selectedFigure)
                 }
             }
             if (overview == null && error == null) CircularProgressIndicator()
@@ -204,7 +226,10 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
             PhotoViewControls(state, onNativeSize = if (decoder == null) null else ({
                 state.zoom = maxOf(1f, 1f / viewport.fitScale)
             }), starControl = if (annotateStars) ({
-                FilterChip(selected = showStars, enabled = decoder != null, onClick = { showStars = !showStars },
+                FilterChip(selected = showStars, enabled = decoder != null, onClick = {
+                    showStars = !showStars
+                    if (!showStars) selectedFigure = null
+                },
                     modifier = Modifier.testTag("photo-stars"), label = { Text("Звёзды") })
             }) else null)
             if (annotateStars && showStars) Text(when (val status = starStatus) {
@@ -214,6 +239,9 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 is PhotoStarStatus.Identified -> "Распознано звёзд: ${status.solution.matchedStars}"
             }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("photo-stars-status")
                 .semantics { liveRegion = LiveRegionMode.Polite })
+            if (annotateStars) key(source) {
+                PhotoAnnotationActions(source, annotations?.takeIf { it.labels.isNotEmpty() || it.figures.isNotEmpty() })
+            }
         }
     }
 }

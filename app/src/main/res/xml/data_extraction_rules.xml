@@ -3,6 +3,7 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="astrophoto_planner_place.xml" />
         <exclude domain="sharedpref" path="astrophoto_privacy.xml" />
+        <exclude domain="sharedpref" path="astrophoto_photo_figures.xml" />
         <exclude
             domain="sharedpref"
             path="astrophoto_shooting_session.xml" />
@@ -10,6 +11,7 @@
     <device-transfer>
         <exclude domain="sharedpref" path="astrophoto_planner_place.xml" />
         <exclude domain="sharedpref" path="astrophoto_privacy.xml" />
+        <exclude domain="sharedpref" path="astrophoto_photo_figures.xml" />
         <exclude
             domain="sharedpref"
             path="astrophoto_shooting_session.xml" />
