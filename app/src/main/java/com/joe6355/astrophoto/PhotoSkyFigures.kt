@@ -6,9 +6,9 @@ import kotlin.math.cos
 internal data class PhotoSkyLine(val start: PhotoPoint, val end: PhotoPoint)
 internal data class PhotoSkyFigure(val name: String, val lines: List<PhotoSkyLine>)
 
-private val figureStarDirections by lazy {
+private val figureStarDirections: Map<Int, StarRay> by lazy {
     val epoch = Time(0.0)
-    SkyPattern.entries.flatMap { it.outlines.flatten() }.distinct().associateWith { id ->
+    SkyPattern.entries.flatMap { pattern -> pattern.outlines.flatMap { it } }.distinct().associateWith { id ->
         val direction = skyMapStarDirection(id).toVector(epoch)
         StarRay(direction.x, direction.y, direction.z)
     }

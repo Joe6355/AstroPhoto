@@ -48,7 +48,7 @@ class PhotoStarMatcherTest {
 
     @Test fun tracesOnlyMeasuredEdgesOfTheMapBigDipper() {
         val outline = SkyPattern.BIG_DIPPER.outlines
-        val starIds = outline.flatten().distinct()
+        val starIds = outline.flatMap { it }.distinct()
         val catalogueIds = starIds.associateWith { id ->
             val equatorial = skyMapStarDirection(id).toVector(Time(0.0))
             val reference = StarRay(equatorial.x, equatorial.y, equatorial.z)
