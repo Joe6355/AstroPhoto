@@ -14,7 +14,12 @@ internal const val PHOTO_STAR_MIN_MATCHES = 12
 internal const val PHOTO_STAR_MAX_DETECTIONS = 176
 
 internal data class PhotoStarLabel(val x: Float, val y: Float, val name: String)
-internal data class PhotoStarSolution(val centre: StarRay, val matchedStars: Int, val labels: List<PhotoStarLabel>)
+internal data class PhotoStarSolution(
+    val centre: StarRay,
+    val matchedStars: Int,
+    val labels: List<PhotoStarLabel>,
+    val figures: List<PhotoSkyFigure>
+)
 
 /** HYG triangle sides, stored in half-degree bins. The three vertices oppose the sorted sides. */
 internal class PhotoStarPatterns private constructor(
@@ -77,7 +82,7 @@ private const val MIN_BRIGHT_MATCHES = 8
 private const val EARLY_MATCHES = 18
 private val tightLimit = cos(Math.toRadians(0.15))
 
-private data class PhotoPoint(val x: Float, val y: Float) {
+internal data class PhotoPoint(val x: Float, val y: Float) {
     fun ray(width: Int, height: Int, focal: Double) = StarRay(
         (x - 0.5) * width / focal, (0.5 - y) * height / focal, -1.0
     ).unit()
@@ -299,7 +304,8 @@ internal class PhotoStarMatcher(
         val labels = matches.entries.sortedBy { it.key }.mapNotNull { (index, match) ->
             names[index]?.let { PhotoStarLabel(match.first.x, match.first.y, it) }
         }.sortedBy { it.name.startsWith("HIP ") }
-        return PhotoStarSolution(plate.centre, matches.size, labels)
+        val figures = photoSkyFigures(directions, matches.mapValues { it.value.first })
+        return PhotoStarSolution(plate.centre, matches.size, labels, figures)
     }
 }
 

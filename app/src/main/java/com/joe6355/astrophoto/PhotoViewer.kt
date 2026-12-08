@@ -87,7 +87,7 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var showStars by remember(source) { mutableStateOf(false) }
     var starStatus by remember(source) { mutableStateOf<PhotoStarStatus?>(null) }
-    val labels = (starStatus as? PhotoStarStatus.Identified)?.solution?.labels.orEmpty()
+    val annotations = (starStatus as? PhotoStarStatus.Identified)?.solution?.takeIf { showStars }
     val starOverlay = remember { PhotoStarOverlay() }
     val dimensions = decoder?.orientedSize ?: IntSize(1, 1)
     val viewport = PhotoViewport(dimensions, viewportSize, state.zoom, state.focus)
@@ -148,9 +148,9 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
             }
             .testTag("photo-viewport")
             .semantics {
-                val named = if (showStars) labels.filterNot { it.name.startsWith("HIP ") }.take(20) else emptyList()
-                contentDescription = if (named.isEmpty()) "Фотография ${source.displayName}"
-                    else "Фотография ${source.displayName}. ${named.joinToString { it.name }}"
+                val figures = annotations?.figures.orEmpty().map { it.name }
+                val stars = annotations?.labels.orEmpty().filterNot { it.name.startsWith("HIP ") }.take(20).map { it.name }
+                contentDescription = (listOf("Фотография ${source.displayName}") + figures + stars).joinToString(". ")
             }
             .then(if (gesturesEnabled) Modifier.pointerInput(state, source) {
                 detectTapGestures(onDoubleTap = { point ->
@@ -178,8 +178,8 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                     canvas.drawBitmap(part.bitmap, null, RectF(part.region), paint)
                 }
                 canvas.restore()
-                if (showStars && labels.isNotEmpty()) {
-                    starOverlay.draw(canvas, labels, current, viewport, size.width, size.height, 1.dp.toPx(), 12.sp.toPx())
+                annotations?.let {
+                    starOverlay.draw(canvas, it, current, viewport, size.width, size.height, 1.dp.toPx(), 12.sp.toPx())
                 }
             }
             if (overview == null && error == null) CircularProgressIndicator()

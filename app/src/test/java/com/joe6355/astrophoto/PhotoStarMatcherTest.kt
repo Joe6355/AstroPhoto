@@ -2,8 +2,10 @@ package com.joe6355.astrophoto
 
 import com.joe6355.astrophoto.processing.jpeg.v2.model.DetectedStar
 import com.joe6355.astrophoto.processing.jpeg.v2.registration.PerspectiveRotationGeometry
+import io.github.cosinekitty.astronomy.Time
 import java.io.File
 import kotlin.random.Random
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -42,6 +44,33 @@ class PhotoStarMatcherTest {
         val random = Random(381)
         val points = List(14) { detection(random.nextFloat() * width, random.nextFloat() * height) }
         assertNull(matcher.solve(points, width, height, equivalentFocal = 28.0))
+    }
+
+    @Test fun tracesOnlyMeasuredEdgesOfTheMapBigDipper() {
+        val outline = SkyPattern.BIG_DIPPER.outlines
+        val starIds = outline.flatten().distinct()
+        val catalogueIds = starIds.associateWith { id ->
+            val equatorial = skyMapStarDirection(id).toVector(Time(0.0))
+            val reference = StarRay(equatorial.x, equatorial.y, equatorial.z)
+            directions.indices.maxBy { directions[it] dot reference }
+        }
+        val positions = starIds.mapIndexed { index, id -> id to PhotoPoint(index / 8f, (7 - index) / 9f) }.toMap()
+        val measured = positions.mapKeys { catalogueIds.getValue(it.key) }
+        val expected = outline.flatMap { path ->
+            path.zipWithNext { a, b -> PhotoSkyLine(positions.getValue(a), positions.getValue(b)) }
+        }
+
+        val full = photoSkyFigures(directions, measured).single()
+        assertEquals("Большая Медведица", full.name)
+        assertEquals(7, full.lines.size)
+        assertEquals(expected, full.lines)
+
+        val omitted = positions.getValue(4660)
+        val partial = photoSkyFigures(directions, measured - catalogueIds.getValue(4660)).single()
+        assertEquals(expected.filter { it.start != omitted && it.end != omitted }, partial.lines)
+        assertTrue(photoSkyFigures(directions, measured.filterKeys {
+            it == catalogueIds[4301] || it == catalogueIds[4295]
+        }).isEmpty())
     }
 
     private fun detection(x: Float, y: Float) = DetectedStar(x, y, 100f, 0f, 10f, 2f, 1f, 1f)
