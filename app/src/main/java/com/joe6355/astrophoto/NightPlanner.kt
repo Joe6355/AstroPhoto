@@ -149,11 +149,10 @@ internal enum class PlannerTarget(val label: String, private val direction: Sphe
         else -> PlannerTiming.PLANET
     }
 
-    fun photoObjectDirection(): StarRay? = when (deepSkyKind) {
-        DeepSkyKind.GALAXY, DeepSkyKind.CLUSTER ->
-            checkNotNull(direction).toVector(Time(0.0)).let { StarRay(it.x, it.y, it.z) }
-        else -> null
-    }
+    val isDeepSky get() = deepSkyKind != null
+
+    fun photoFixedDirection(): StarRay? = direction?.takeIf { pattern == null }
+        ?.toVector(Time(0.0))?.let { StarRay(it.x, it.y, it.z) }
 
     fun fixedEquatorialAt(time: Time) = rotationEqjEqd(time).rotate(checkNotNull(direction).toVector(time)).toEquatorial()
 }

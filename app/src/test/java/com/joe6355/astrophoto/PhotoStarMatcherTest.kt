@@ -40,7 +40,7 @@ class PhotoStarMatcherTest {
         val pairs = listOf(PlannerTarget.M82 to PlannerTarget.M38, PlannerTarget.M38 to PlannerTarget.M82)
         val focal = PerspectiveRotationGeometry.from35mmEquivalent(width, height, 28.0)!!.focalPixels
         for ((inside, outside) in pairs) {
-            val direction = checkNotNull(inside.photoObjectDirection())
+            val direction = checkNotNull(inside.photoFixedDirection())
             val east = (direction cross StarRay(0.0, 0.0, 1.0)).unit()
             val centre = (direction + east * 0.15).unit()
             val horizontal = (centre cross StarRay(0.0, 0.0, 1.0)).unit()
@@ -54,7 +54,8 @@ class PhotoStarMatcherTest {
             assertEquals(expected.x, actual.x, 0.002f)
             assertEquals(expected.y, actual.y, 0.002f)
             assertTrue(solution.objects.none { it.target == outside })
-            assertTrue(solution.objects.all { it.target.photoObjectDirection() != null })
+            assertTrue(solution.objects.all { it.target.isDeepSky })
+            if (inside == PlannerTarget.M38) assertTrue(PlannerTarget.CAPELLA in solution.namedStars)
         }
     }
 

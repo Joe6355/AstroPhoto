@@ -25,7 +25,8 @@ internal data class PhotoStarSolution(
     val matchedStars: Int,
     val labels: List<PhotoStarLabel>,
     val figures: List<PhotoSkyFigure>,
-    val objects: List<PhotoSkyObject> = emptyList()
+    val objects: List<PhotoSkyObject> = emptyList(),
+    val namedStars: Set<PlannerTarget> = emptySet()
 )
 
 /** HYG triangle sides, stored in half-degree bins. The three vertices oppose the sorted sides. */
@@ -88,8 +89,9 @@ private const val MIN_TIGHT_MATCHES = 9
 private const val MIN_BRIGHT_MATCHES = 8
 private const val EARLY_MATCHES = 18
 private val tightLimit = cos(Math.toRadians(0.15))
-private val photoObjectDirections by lazy {
-    PlannerTarget.entries.mapNotNull { target -> target.photoObjectDirection()?.let { target to it } }
+private val photoFixedTargets by lazy {
+    PlannerTarget.entries.mapNotNull { target -> target.photoFixedDirection()?.let { target to it } }
+        .partition { (target, _) -> target.isDeepSky }
 }
 
 internal data class PhotoPoint(val x: Float, val y: Float) {
@@ -324,10 +326,14 @@ internal class PhotoStarMatcher(
             names[index]?.let { PhotoStarLabel(match.first.x, match.first.y, it) }
         }.sortedBy { it.name.startsWith("HIP ") }
         val figures = photoSkyFigures(directions, matches.mapValues { it.value.first })
-        val objects = photoObjectDirections.mapNotNull { (target, direction) ->
+        val (deepSkyTargets, starTargets) = photoFixedTargets
+        val objects = deepSkyTargets.mapNotNull { (target, direction) ->
             plate.imagePoint(direction, width, height)?.let { PhotoSkyObject(target, it) }
         }
-        return PhotoStarSolution(plate.centre, matches.size, labels, figures, objects)
+        val namedStars = starTargets.mapNotNullTo(mutableSetOf()) { (target, direction) ->
+            target.takeIf { matches.keys.any { (directions[it] dot direction) >= samePhotoStar } }
+        }
+        return PhotoStarSolution(plate.centre, matches.size, labels, figures, objects, namedStars)
     }
 }
 

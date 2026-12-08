@@ -406,7 +406,7 @@ fun SessionsScreen(
     var showTargets by remember { mutableStateOf(false) }
     var openedPhoto by rememberSaveable { mutableStateOf<Uri?>(null) }
     var showPhotoFigures by rememberSaveable { mutableStateOf(false) }
-    var journalPhoto by remember { mutableStateOf<Pair<ImageSourceReference, String>?>(null) }
+    var journalPhoto by remember { mutableStateOf<Pair<ImageSourceReference, PlannerTarget>?>(null) }
     val selectPhoto = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) openedPhoto = uri
     }
@@ -460,7 +460,7 @@ fun SessionsScreen(
                 .padding(horizontal = AstroSpacing.Lg)
         ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { showPhotoFigures = true }) { Text("По созвездию") }
+            TextButton(onClick = { showPhotoFigures = true }) { Text("По объекту") }
             TextButton(onClick = { selectPhoto.launch(arrayOf("image/jpeg")) }) { Text("Открыть JPEG") }
         }
         statusMessage?.let {
@@ -550,10 +550,10 @@ fun SessionsScreen(
         }
     }
     openedPhoto?.let { uri -> SavedPhotoDialog(uri) { openedPhoto = null } }
-    if (showPhotoFigures) PhotoFigureJournalDialog(sessions, onOpen = { photo, figure -> journalPhoto = photo to figure }) {
+    if (showPhotoFigures) PhotoFigureJournalDialog(sessions, onOpen = { photo, target -> journalPhoto = photo to target }) {
         showPhotoFigures = false
     }
-    journalPhoto?.let { (photo, figure) -> SavedPhotoFrame(photo, initialFigure = figure) { journalPhoto = null } }
+    journalPhoto?.let { (photo, target) -> SavedPhotoFrame(photo, initialTarget = target) { journalPhoto = null } }
 }
 
 @Composable
@@ -572,14 +572,14 @@ private fun SavedPhotoDialog(uri: Uri, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SavedPhotoFrame(photo: ImageSourceReference?, initialFigure: String? = null, onDismiss: () -> Unit) {
+private fun SavedPhotoFrame(photo: ImageSourceReference?, initialTarget: PlannerTarget? = null, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(AstroColors.Background).safeDrawingPadding().padding(16.dp)) {
             TextButton(onClick = onDismiss) { Text("Назад") }
             if (photo != null) {
                 Text(photo.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 2)
                 PhotoViewer(photo, Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), annotateStars = true,
-                    initialFigure = initialFigure)
+                    initialTarget = initialTarget)
             } else {
                 AstroLoadingState("Открываем фото…", Modifier.weight(1f))
             }

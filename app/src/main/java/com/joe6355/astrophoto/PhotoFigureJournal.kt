@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -25,8 +26,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
-internal data class PhotoFigureEntry(val photo: ImageSourceReference, val figures: Set<String>)
+private val journalTargetsById = PlannerTarget.entries.associateBy { it.name }
+private val journalFiguresByName = PlannerTarget.entries.filter { it.pattern != null }.associateBy { it.photoFigureLabel }
+private val messierSearch = Regex("[mм]\\s*\\d+")
+
+internal data class PhotoFigureEntry(val photo: ImageSourceReference, val figures: Set<String>,
+    val targets: Set<PlannerTarget> = emptySet()) {
+    val catalogueMatches get() = targets + figures.mapNotNull { journalFiguresByName[it] }
+}
+
+private data class PhotoJournalMatch(val photo: ImageSourceReference, val sessionName: String? = null)
 
 private fun ImageSourceReference.journalKey() = relativePath?.let { it + displayName } ?: providerUri ?: legacyFilePath
 
@@ -45,11 +56,11 @@ internal object PhotoFigureJournal {
 
     private fun preferences(context: Context) = context.getSharedPreferences("astrophoto_photo_figures", Context.MODE_PRIVATE)
 
-    fun record(context: Context, photo: ImageSourceReference, figures: Set<String>) {
+    fun record(context: Context, photo: ImageSourceReference, figures: Set<String>, targets: Set<PlannerTarget> = emptySet()) {
         val reference = resolve(context, photo) ?: return
         val key = reference.journalKey() ?: return
         val prefs = preferences(context)
-        if (figures.isEmpty()) {
+        if (figures.isEmpty() && targets.isEmpty()) {
             if (prefs.contains(key)) {
                 prefs.edit().remove(key).apply()
                 changes.update { it + 1 }
@@ -68,6 +79,7 @@ internal object PhotoFigureJournal {
             put("uri", reference.providerUri)
             put("file", reference.legacyFilePath)
             put("figures", JSONArray(figures.sorted()))
+            put("targets", JSONArray(targets.map { it.name }.sorted()))
         }.toString()
         if (prefs.getString(key, null) != json) {
             prefs.edit().putString(key, json).apply()
@@ -79,10 +91,12 @@ internal object PhotoFigureJournal {
         runCatching {
             val item = JSONObject(value as String)
             val names = item.getJSONArray("figures")
+            val targets = item.optJSONArray("targets") ?: JSONArray()
             PhotoFigureEntry(ImageSourceReference(item.getString("name"),
                 item.optString("path").takeIf(String::isNotBlank), item.optString("uri").takeIf(String::isNotBlank),
                 item.optString("file").takeIf(String::isNotBlank)),
-                (0 until names.length()).map { names.getString(it) }.toSet())
+                (0 until names.length()).map { names.getString(it) }.toSet(),
+                (0 until targets.length()).mapNotNull { journalTargetsById[targets.optString(it)] }.toSet())
         }.getOrNull()
     }
 
@@ -111,45 +125,73 @@ internal object PhotoFigureJournal {
 }
 
 @Composable
-internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>, onOpen: (ImageSourceReference, String) -> Unit,
+internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>, onOpen: (ImageSourceReference, PlannerTarget) -> Unit,
     onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val revision by PhotoFigureJournal.revision.collectAsState()
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val selected = chosen?.let(journalTargetsById::get)
     val entries by produceState<List<PhotoFigureEntry>?>(null, revision) {
         value = withContext(Dispatchers.IO) { PhotoFigureJournal.entries(context) }
     }
-    val matches by produceState<List<ImageSourceReference>?>(null, entries, chosen) {
+    val sessionsByTarget = remember(sessions) { sessions.filter { it.lightFrames > 0 }.groupBy { it.skyTarget } }
+    val matches by produceState<List<PhotoJournalMatch>?>(null, entries, selected, sessionsByTarget) {
         value = null
-        val selection = chosen ?: return@produceState
+        val selection = selected ?: return@produceState
         value = withContext(Dispatchers.IO) {
-            entries.orEmpty().asSequence().filter { selection in it.figures }
+            val measured = entries.orEmpty().asSequence().filter { selection in it.catalogueMatches }
                 .mapNotNull { PhotoFigureJournal.resolve(context, it.photo) }
-                .distinctBy { it.journalKey() }.sortedBy { it.displayName }.toList()
+                .map { PhotoJournalMatch(it) }.toList()
+            val repository = SessionFramesRepository(context)
+            val tagged = sessionsByTarget[selection].orEmpty().flatMap { session ->
+                repository.loadFrames(session).filter { it.category == SessionFrameCategory.LIGHTS_JPEG }.map { frame ->
+                    val source = imageSourceReference(frame.fileName, frame.displayPath, null, frame.contentUri, frame.filePath)
+                    PhotoJournalMatch(source, session.sessionName)
+                }
+            }
+            (measured + tagged).distinctBy { it.photo.journalKey() }.sortedBy { it.photo.displayName }
         }
     }
-    val names = entries.orEmpty().flatMap { it.figures }.distinct().sorted()
-    val selected = chosen
+    val available = remember(entries, sessionsByTarget) {
+        entries.orEmpty().flatMap { it.catalogueMatches }.toSet() + sessionsByTarget.keys.filterNotNull()
+    }
+    val targets = remember(query, available) {
+        val trimmed = query.trim().lowercase(Locale.ROOT)
+        val filter = if (trimmed.matches(messierSearch)) trimmed.filterNot(Char::isWhitespace).replace('м', 'm') else trimmed
+        PlannerTarget.entries.filter { it.label.contains(filter, ignoreCase = true) ||
+            it.photoFigureLabel.contains(filter, ignoreCase = true) }.sortedWith(
+            compareByDescending<PlannerTarget> { it.name.equals(filter, ignoreCase = true) }
+                .thenByDescending { it in available }.thenBy { it.photoFigureLabel }
+        )
+    }
     val dismiss = { if (chosen == null) onDismiss() else chosen = null }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(AstroColors.Background).safeDrawingPadding().padding(16.dp)) {
             TextButton(onClick = dismiss) { Text("Назад") }
-            Text(selected ?: "Созвездия на фото", style = MaterialTheme.typography.titleLarge)
+            Text(selected?.photoFigureLabel ?: "Объекты на фото", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
+            if (selected == null) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("photo-journal-search"),
+                singleLine = true, label = { Text("Название объекта или M38") })
             when {
                 entries == null || selected != null && matches == null -> CircularProgressIndicator()
-                selected == null && names.isEmpty() -> Text("Откройте снимок и нажмите «Звёзды». Найденные фигуры появятся здесь.")
-                selected != null && matches.orEmpty().isEmpty() -> Text("Доступных кадров пока нет")
+                selected == null && targets.isEmpty() -> Text("Объект не найден")
+                selected != null && matches.orEmpty().isEmpty() -> Text(if (selected.body == null)
+                    "Кадров пока нет. Откройте JPEG и нажмите «Звёзды»." else
+                    "Здесь появятся кадры серий, снятых с этой целью на карте неба.")
                 else -> LazyColumn {
-                    if (selected == null) items(names, key = { it }) { name ->
-                        TextButton(onClick = { chosen = name }, modifier = Modifier.fillMaxWidth()) { Text(name) }
-                    } else items(matches.orEmpty(), key = { it.journalKey() ?: it.displayName }) { photo ->
-                        val folder = photoFigureSessionFolder(photo)
-                        val session = sessions.firstOrNull { it.folderName == folder }?.sessionName
-                        TextButton(onClick = { onOpen(photo, selected) }, modifier = Modifier.fillMaxWidth()) {
+                    if (selected == null) items(targets, key = { it.name }) { target ->
+                        TextButton(onClick = { chosen = target.name }, modifier = Modifier.fillMaxWidth()) {
+                            Text(target.photoFigureLabel)
+                        }
+                    } else items(matches.orEmpty(), key = { it.photo.journalKey() ?: it.photo.displayName }) { match ->
+                        val folder = photoFigureSessionFolder(match.photo)
+                        val session = match.sessionName ?: sessions.firstOrNull { it.folderName == folder }?.sessionName
+                        TextButton(onClick = { onOpen(match.photo, selected) }, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Text(photo.displayName)
+                                Text(match.photo.displayName)
                                 Text(session ?: folder ?: "Вне сессии", style = MaterialTheme.typography.bodySmall)
+                                if (match.sessionName != null) Text("Цель съёмки", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }

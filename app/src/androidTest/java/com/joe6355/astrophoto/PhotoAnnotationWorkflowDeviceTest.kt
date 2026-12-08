@@ -1,24 +1,31 @@
 package com.joe6355.astrophoto
 
 import android.graphics.Bitmap
+import android.content.ContentValues
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Build
+import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 
 class PhotoAnnotationWorkflowDeviceTest {
     @get:Rule(order = 0) val foregroundRule = AstroUiForegroundRule()
@@ -92,9 +99,12 @@ class PhotoAnnotationWorkflowDeviceTest {
         val session = SessionSummary(folder, "Проверочная съёмка", "Pictures/AstroPhoto/$folder/", 0, 1, 0, 0, "")
         val figure = "Кассиопея"
         try {
-            PhotoFigureJournal.record(context, source, setOf(figure))
+            val legacy = JSONObject().put("name", source.displayName).put("path", source.relativePath)
+                .put("file", source.legacyFilePath).put("figures", JSONArray(listOf(figure)))
+            context.getSharedPreferences("astrophoto_photo_figures", 0).edit()
+                .putString(source.relativePath + source.displayName, legacy.toString()).commit()
             assertTrue(PhotoFigureJournal.entries(context).any { it.photo == source && figure in it.figures })
-            var opened: Pair<ImageSourceReference, String>? = null
+            var opened: Pair<ImageSourceReference, PlannerTarget>? = null
             compose.setContent {
                 AstroPhotoTheme {
                     PhotoFigureJournalDialog(listOf(session), onOpen = { photo, name -> opened = photo to name }) {}
@@ -105,11 +115,70 @@ class PhotoAnnotationWorkflowDeviceTest {
             compose.waitUntil(10_000) { compose.onAllNodesWithText(session.sessionName).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(session.sessionName).assertIsDisplayed()
             compose.onNodeWithText(source.displayName).performClick()
-            compose.runOnIdle { assertEquals(source to figure, opened) }
+            compose.runOnIdle { assertEquals(source to PlannerTarget.CASSIOPEIA, opened) }
         } finally {
             PhotoFigureJournal.record(context, source, emptySet())
             fixture.delete()
         }
+    }
+
+    @Test fun journalFindsAnIndexedPhotoUsingACyrillicMessierQuery() {
+        val fixture = File.createTempFile("journal-m38-", ".jpg", context.cacheDir)
+        fixture.writeBytes(byteArrayOf(1))
+        val source = ImageSourceReference(fixture.name, null, null, fixture.path)
+        val target = PlannerTarget.M38
+        try {
+            PhotoFigureJournal.record(context, source, emptySet(), setOf(target))
+            assertTrue(PhotoFigureJournal.entries(context).any { it.photo == source && target in it.catalogueMatches })
+            var opened: Pair<ImageSourceReference, PlannerTarget>? = null
+            compose.setContent {
+                AstroPhotoTheme { PhotoFigureJournalDialog(emptyList(), { photo, selected -> opened = photo to selected }) {} }
+            }
+            compose.onNodeWithTag("photo-journal-search").performTextInput("М 38")
+            compose.onNodeWithText(target.label).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(source.displayName).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(source.displayName).performClick()
+            compose.runOnIdle { assertEquals(source to target, opened) }
+        } finally {
+            PhotoFigureJournal.record(context, source, emptySet())
+            fixture.delete()
+        }
+    }
+
+    @Test fun journalFindsTheMoonThroughItsShootingSession() {
+        assumeTrue(Build.VERSION.SDK_INT >= 29)
+        val folder = "Session_QA_${UUID.randomUUID()}"
+        val photoName = "$folder.jpg"
+        val path = "Pictures/AstroPhoto/$folder/"
+        val target = PlannerTarget.MOON
+        val resolver = context.contentResolver
+        val uri = checkNotNull(resolver.insert(processedImagesCollection(), ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, photoName)
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${path}Lights/JPEG/")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }))
+        try {
+            val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+            try {
+                resolver.openOutputStream(uri)!!.use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            } finally { bitmap.recycle() }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            val session = SessionSummary(folder, "Проверочная Луна", path, 0, 1, 0, 0, "skyTarget: ${target.name}")
+            var opened: Pair<ImageSourceReference, PlannerTarget>? = null
+            compose.setContent {
+                AstroPhotoTheme { PhotoFigureJournalDialog(listOf(session), { photo, selected -> opened = photo to selected }) {} }
+            }
+            compose.onNodeWithTag("photo-journal-search").performTextInput("Луна")
+            compose.onNodeWithText(target.label).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(photoName).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Цель съёмки").assertIsDisplayed()
+            compose.onNodeWithText(photoName).performClick()
+            compose.runOnIdle {
+                assertEquals(target, opened?.second)
+                assertEquals(uri.toString(), opened?.first?.providerUri)
+            }
+        } finally { resolver.delete(uri, null, null) }
     }
 
     private fun hash(file: File): ByteArray = MessageDigest.getInstance("SHA-256").digest(file.readBytes())

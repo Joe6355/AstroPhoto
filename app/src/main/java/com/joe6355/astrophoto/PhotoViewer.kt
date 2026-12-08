@@ -82,18 +82,19 @@ private sealed interface PhotoStarStatus {
 @OptIn(ExperimentalLayoutApi::class)
 internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modifier,
     state: PhotoViewState = remember(source) { PhotoViewState() }, showControls: Boolean = true,
-    gesturesEnabled: Boolean = true, annotateStars: Boolean = false, initialFigure: String? = null) {
+    gesturesEnabled: Boolean = true, annotateStars: Boolean = false, initialTarget: PlannerTarget? = null) {
     val context = LocalContext.current
     var decoder by remember(source) { mutableStateOf<PhotoRegionSource?>(null) }
     var overview by remember(source) { mutableStateOf<PhotoTile?>(null) }
     var tile by remember(source) { mutableStateOf<PhotoTile?>(null) }
     var error by remember(source) { mutableStateOf<String?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    var showStars by remember(source, initialFigure) { mutableStateOf(initialFigure != null) }
+    val initialFigure = initialTarget?.takeIf { it.pattern != null }?.photoFigureLabel
+    var showStars by remember(source, initialTarget) { mutableStateOf(initialTarget != null && initialTarget.body == null) }
     var selectedFigure by remember(source, initialFigure) { mutableStateOf(initialFigure) }
     var showStarNames by rememberSaveable(source) { mutableStateOf(true) }
     var showFigureLines by rememberSaveable(source) { mutableStateOf(true) }
-    var showObjects by rememberSaveable(source) { mutableStateOf(false) }
+    var showObjects by rememberSaveable(source, initialTarget) { mutableStateOf(initialTarget?.isDeepSky == true) }
     var starStatus by remember(source) { mutableStateOf<PhotoStarStatus?>(null) }
     val annotations = (starStatus as? PhotoStarStatus.Identified)?.solution?.takeIf { showStars }
     val hasFigures = !annotations?.figures.isNullOrEmpty()
@@ -137,7 +138,10 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
             val recognized = recognizePhotoStars(context.assets, current)
             if (recognized == null) PhotoStarStatus.Unconfirmed else {
                 withContext(Dispatchers.IO) {
-                    runCatching { PhotoFigureJournal.record(context, source, recognized.figures.map { it.name }.toSet()) }
+                    runCatching {
+                        val targets = recognized.namedStars + recognized.objects.map { it.target }
+                        PhotoFigureJournal.record(context, source, recognized.figures.map { it.name }.toSet(), targets)
+                    }
                 }
                 PhotoStarStatus.Identified(recognized)
             }
@@ -251,13 +255,13 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 .semantics { liveRegion = LiveRegionMode.Polite })
             if (hasFigures || hasObjects) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (hasFigures || !annotations?.labels.isNullOrEmpty()) FilterChip(
+                    if (hasFigures || annotations.labels.isNotEmpty()) FilterChip(
                         selected = showStarNames, onClick = { showStarNames = !showStarNames },
                         label = { Text("Имена звёзд") }, modifier = Modifier.testTag("photo-star-names"))
                     if (hasFigures) FilterChip(selected = showFigureLines, onClick = { showFigureLines = !showFigureLines },
                         label = { Text("Линии созвездий") }, modifier = Modifier.testTag("photo-figure-lines"))
                     if (hasObjects) FilterChip(selected = showObjects, onClick = { showObjects = !showObjects },
-                        label = { Text("Галактики и скопления") }, modifier = Modifier.testTag("photo-sky-objects"))
+                        label = { Text("Объекты дальнего космоса") }, modifier = Modifier.testTag("photo-sky-objects"))
                 }
             }
             if (annotateStars) key(source) {

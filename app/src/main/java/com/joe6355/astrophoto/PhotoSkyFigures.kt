@@ -15,12 +15,19 @@ private val figureStarDirections: Map<Int, StarRay> by lazy {
 }
 
 // The map and the photo solver use different catalogues of J2000 positions.
-private val sameFigureStar = cos(Math.toRadians(0.035))
+internal val samePhotoStar = cos(Math.toRadians(0.035))
+
+internal val PlannerTarget.photoFigureLabel: String get() = when (pattern) {
+    SkyPattern.BIG_DIPPER -> "Большая Медведица"
+    SkyPattern.NORTHERN_CROSS -> "Лебедь"
+    SkyPattern.LEO_SICKLE -> "Лев"
+    else -> label
+}
 
 internal fun photoSkyFigures(catalogue: List<StarRay>, measured: Map<Int, PhotoPoint>): List<PhotoSkyFigure> {
     val vertices = figureStarDirections.mapNotNull { (id, position) ->
         val closest = measured.keys.maxByOrNull { catalogue[it] dot position } ?: return@mapNotNull null
-        if ((catalogue[closest] dot position) >= sameFigureStar) id to measured.getValue(closest) else null
+        if ((catalogue[closest] dot position) >= samePhotoStar) id to measured.getValue(closest) else null
     }.toMap()
 
     return PlannerTarget.entries.mapNotNull { target ->
@@ -33,12 +40,6 @@ internal fun photoSkyFigures(catalogue: List<StarRay>, measured: Map<Int, PhotoP
             }
         }
         if (lines.size < 2) return@mapNotNull null
-        val name = when (pattern) {
-            SkyPattern.BIG_DIPPER -> "Большая Медведица"
-            SkyPattern.NORTHERN_CROSS -> "Лебедь"
-            SkyPattern.LEO_SICKLE -> "Лев"
-            else -> target.label
-        }
-        PhotoSkyFigure(name, lines)
+        PhotoSkyFigure(target.photoFigureLabel, lines)
     }
 }
