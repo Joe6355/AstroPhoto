@@ -14,11 +14,18 @@ internal const val PHOTO_STAR_MIN_MATCHES = 12
 internal const val PHOTO_STAR_MAX_DETECTIONS = 176
 
 internal data class PhotoStarLabel(val x: Float, val y: Float, val name: String)
+internal data class PhotoSkyObject(val target: PlannerTarget, val point: PhotoPoint) {
+    val name: String get() = target.label.substringAfterLast(' ').takeIf { it.matches(messierName) } ?: target.label
+}
+
+private val messierName = Regex("M[0-9]+")
+
 internal data class PhotoStarSolution(
     val centre: StarRay,
     val matchedStars: Int,
     val labels: List<PhotoStarLabel>,
-    val figures: List<PhotoSkyFigure>
+    val figures: List<PhotoSkyFigure>,
+    val objects: List<PhotoSkyObject> = emptyList()
 )
 
 /** HYG triangle sides, stored in half-degree bins. The three vertices oppose the sorted sides. */
@@ -81,6 +88,9 @@ private const val MIN_TIGHT_MATCHES = 9
 private const val MIN_BRIGHT_MATCHES = 8
 private const val EARLY_MATCHES = 18
 private val tightLimit = cos(Math.toRadians(0.15))
+private val photoObjectDirections by lazy {
+    PlannerTarget.entries.mapNotNull { target -> target.photoObjectDirection()?.let { target to it } }
+}
 
 internal data class PhotoPoint(val x: Float, val y: Float) {
     fun ray(width: Int, height: Int, focal: Double) = StarRay(
@@ -95,6 +105,15 @@ private data class PhotoPlate(val camera: StarBasis, val sky: StarBasis, val foc
     fun skyDirection(ray: StarRay): StarRay = sky.direction(camera.coordinates(ray))
     val centre = skyDirection(photoCentre)
     val right = skyDirection(photoRight)
+
+    fun imagePoint(ray: StarRay, width: Int, height: Int): PhotoPoint? {
+        val cameraRay = camera.direction(sky.coordinates(ray))
+        val depth = -cameraRay.z
+        if (depth <= 0.0) return null
+        val x = (0.5 + cameraRay.x * focal / (width * depth)).toFloat()
+        val y = (0.5 - cameraRay.y * focal / (height * depth)).toFloat()
+        return if (x >= 0f && x < 1f && y >= 0f && y < 1f) PhotoPoint(x, y) else null
+    }
 
     fun agreesWith(other: PhotoPlate): Boolean =
         (centre dot other.centre) > samePlate && (right dot other.right) > samePlate
@@ -282,7 +301,7 @@ internal class PhotoStarMatcher(
     }
 
     private fun solution(fit: VerifiedPhotoPlate, points: List<PhotoPoint>, width: Int, height: Int): PhotoStarSolution? {
-        // Render labels only on measured points. Prefer bright stars when their labels would overlap.
+        // Star labels use measured points. Prefer bright stars when their labels would overlap.
         val plate = fit.plate
         val matches = mutableMapOf<Int, Pair<PhotoPoint, Double>>()
         for (point in points) {
@@ -305,7 +324,10 @@ internal class PhotoStarMatcher(
             names[index]?.let { PhotoStarLabel(match.first.x, match.first.y, it) }
         }.sortedBy { it.name.startsWith("HIP ") }
         val figures = photoSkyFigures(directions, matches.mapValues { it.value.first })
-        return PhotoStarSolution(plate.centre, matches.size, labels, figures)
+        val objects = photoObjectDirections.mapNotNull { (target, direction) ->
+            plate.imagePoint(direction, width, height)?.let { PhotoSkyObject(target, it) }
+        }
+        return PhotoStarSolution(plate.centre, matches.size, labels, figures, objects)
     }
 }
 

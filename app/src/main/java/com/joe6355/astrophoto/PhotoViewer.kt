@@ -93,8 +93,11 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
     var selectedFigure by remember(source, initialFigure) { mutableStateOf(initialFigure) }
     var showStarNames by rememberSaveable(source) { mutableStateOf(true) }
     var showFigureLines by rememberSaveable(source) { mutableStateOf(true) }
+    var showObjects by rememberSaveable(source) { mutableStateOf(false) }
     var starStatus by remember(source) { mutableStateOf<PhotoStarStatus?>(null) }
     val annotations = (starStatus as? PhotoStarStatus.Identified)?.solution?.takeIf { showStars }
+    val hasFigures = !annotations?.figures.isNullOrEmpty()
+    val hasObjects = !annotations?.objects.isNullOrEmpty()
     val annotationsVisible by rememberUpdatedState(annotations != null)
     val starOverlay = remember { PhotoStarOverlay() }
     val dimensions = decoder?.orientedSize ?: IntSize(1, 1)
@@ -165,7 +168,8 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 val figures = annotations?.figures.orEmpty().map { it.name }
                 val stars = if (showStarNames) annotations?.labels.orEmpty().filterNot { it.name.startsWith("HIP ") }
                     .take(20).map { it.name } else emptyList()
-                contentDescription = (listOf("Фотография ${source.displayName}") + figures + stars).joinToString(". ")
+                val objects = if (showObjects) annotations?.objects.orEmpty().map { it.target.label } else emptyList()
+                contentDescription = (listOf("Фотография ${source.displayName}") + figures + stars + objects).joinToString(". ")
                 selectedFigure?.takeIf { it in figures }?.let { stateDescription = "Выделено: $it" }
                 customActions = figures.map { name ->
                     CustomAccessibilityAction(if (selectedFigure == name) "Снять выделение: $name" else "Выделить: $name") {
@@ -206,7 +210,8 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 canvas.restore()
                 annotations?.let {
                     starOverlay.draw(canvas, it, current, viewport, size.width, size.height, 1.dp.toPx(), 12.sp.toPx(),
-                        selectedFigure = selectedFigure, includeStars = showStarNames, includeLines = showFigureLines)
+                        selectedFigure = selectedFigure, includeStars = showStarNames, includeLines = showFigureLines,
+                        includeObjects = showObjects)
                 }
             }
             if (overview == null && error == null) CircularProgressIndicator()
@@ -244,17 +249,20 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 is PhotoStarStatus.Identified -> "Распознано звёзд: ${status.solution.matchedStars}"
             }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("photo-stars-status")
                 .semantics { liveRegion = LiveRegionMode.Polite })
-            if (!annotations?.figures.isNullOrEmpty()) {
+            if (hasFigures || hasObjects) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = showStarNames, onClick = { showStarNames = !showStarNames },
+                    if (hasFigures || !annotations?.labels.isNullOrEmpty()) FilterChip(
+                        selected = showStarNames, onClick = { showStarNames = !showStarNames },
                         label = { Text("Имена звёзд") }, modifier = Modifier.testTag("photo-star-names"))
-                    FilterChip(selected = showFigureLines, onClick = { showFigureLines = !showFigureLines },
+                    if (hasFigures) FilterChip(selected = showFigureLines, onClick = { showFigureLines = !showFigureLines },
                         label = { Text("Линии созвездий") }, modifier = Modifier.testTag("photo-figure-lines"))
+                    if (hasObjects) FilterChip(selected = showObjects, onClick = { showObjects = !showObjects },
+                        label = { Text("Галактики и скопления") }, modifier = Modifier.testTag("photo-sky-objects"))
                 }
             }
             if (annotateStars) key(source) {
-                PhotoAnnotationActions(source, annotations?.takeIf { it.labels.isNotEmpty() || it.figures.isNotEmpty() },
-                    showStarNames, showFigureLines)
+                PhotoAnnotationActions(source, annotations?.takeIf { it.labels.isNotEmpty() || hasFigures || (showObjects && hasObjects) },
+                    showStarNames, showFigureLines, showObjects)
             }
         }
     }

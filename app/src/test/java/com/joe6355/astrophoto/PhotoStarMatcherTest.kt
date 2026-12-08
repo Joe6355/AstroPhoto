@@ -4,6 +4,8 @@ import com.joe6355.astrophoto.processing.jpeg.v2.model.DetectedStar
 import com.joe6355.astrophoto.processing.jpeg.v2.registration.PerspectiveRotationGeometry
 import io.github.cosinekitty.astronomy.Time
 import java.io.File
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -24,13 +26,7 @@ class PhotoStarMatcherTest {
         val right = (centre cross StarRay(0.0, 0.0, 1.0)).unit()
         val up = right cross centre
         val focal = PerspectiveRotationGeometry.from35mmEquivalent(width, height, 28.0)!!.focalPixels
-        val points = directions.mapNotNull { ray ->
-            val depth = ray dot centre
-            if (depth <= 0) return@mapNotNull null
-            val x = (width * 0.5 - 0.5 + focal * (ray dot right) / depth).toFloat()
-            val y = (height * 0.5 - 0.5 - focal * (ray dot up) / depth).toFloat()
-            if (x in 5f..width - 6f && y in 5f..height - 6f) detection(x, y) else null
-        }.take(35)
+        val points = sampleStars(centre, right, up, focal)
         val result = matcher.solve(points, width, height, equivalentFocal = null)
         assertNotNull(result)
         assertTrue(result!!.centre.angleTo(centre) < 0.1)
@@ -38,6 +34,28 @@ class PhotoStarMatcherTest {
         assertTrue(result.labels.all { label -> points.any {
             label.x == (it.x + 0.5f) / width && label.y == (it.y + 0.5f) / height
         } })
+    }
+
+    @Test fun projectsMapObjectsIntoARotatedFrameAndExcludesTargetsOutsideIt() {
+        val pairs = listOf(PlannerTarget.M82 to PlannerTarget.M38, PlannerTarget.M38 to PlannerTarget.M82)
+        val focal = PerspectiveRotationGeometry.from35mmEquivalent(width, height, 28.0)!!.focalPixels
+        for ((inside, outside) in pairs) {
+            val direction = checkNotNull(inside.photoObjectDirection())
+            val east = (direction cross StarRay(0.0, 0.0, 1.0)).unit()
+            val centre = (direction + east * 0.15).unit()
+            val horizontal = (centre cross StarRay(0.0, 0.0, 1.0)).unit()
+            val right = horizontal * cos(0.6) + (horizontal cross centre) * sin(0.6)
+            val up = right cross centre
+            val expected = project(direction, centre, right, up, focal)
+            val points = sampleStars(centre, right, up, focal)
+
+            val solution = checkNotNull(matcher.solve(points, width, height, equivalentFocal = 28.0))
+            val actual = solution.objects.single { it.target == inside }.point
+            assertEquals(expected.x, actual.x, 0.002f)
+            assertEquals(expected.y, actual.y, 0.002f)
+            assertTrue(solution.objects.none { it.target == outside })
+            assertTrue(solution.objects.all { it.target.photoObjectDirection() != null })
+        }
     }
 
     @Test fun declinesUnrelatedBrightPoints() {
@@ -74,4 +92,18 @@ class PhotoStarMatcherTest {
     }
 
     private fun detection(x: Float, y: Float) = DetectedStar(x, y, 100f, 0f, 10f, 2f, 1f, 1f)
+
+    private fun sampleStars(centre: StarRay, right: StarRay, up: StarRay, focal: Double): List<DetectedStar> =
+        directions.asSequence().filter { it dot centre > 0.0 }.mapNotNull { ray ->
+            val point = project(ray, centre, right, up, focal)
+            val x = width * point.x - 0.5f
+            val y = height * point.y - 0.5f
+            if (x in 5f..width - 6f && y in 5f..height - 6f) detection(x, y) else null
+        }.take(35).toList()
+
+    private fun project(ray: StarRay, centre: StarRay, right: StarRay, up: StarRay, focal: Double): PhotoPoint {
+        val depth = ray dot centre
+        return PhotoPoint((0.5 + focal * (ray dot right) / (width * depth)).toFloat(),
+            (0.5 - focal * (ray dot up) / (height * depth)).toFloat())
+    }
 }

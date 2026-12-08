@@ -50,12 +50,14 @@ internal enum class PlannerTiming(val title: String, val description: String) {
     PLANET("Время для планеты", "Цель над горизонтом, Солнце под горизонтом");
 }
 
+internal enum class DeepSkyKind { GALAXY, CLUSTER, NEBULA }
+
 internal enum class PlannerTarget(val label: String, private val direction: Spherical?, val body: Body? = null,
-                                  val pattern: SkyPattern? = null) {
+                                  val pattern: SkyPattern? = null, private val deepSkyKind: DeepSkyKind? = null) {
     MOON("Луна", Body.Moon),
-    PLEIADES("Плеяды", 3 + 46 / 60.0 + 24.2 / 3600.0, 24 + 6 / 60.0 + 50 / 3600.0),
-    ORION("Туманность Ориона", 5 + 35 / 60.0 + 16.8 / 3600.0, -(5 + 23 / 60.0 + 15 / 3600.0)),
-    ANDROMEDA("Галактика Андромеды", 42 / 60.0 + 44.330 / 3600.0, 41 + 16 / 60.0 + 7.5 / 3600.0),
+    PLEIADES("Плеяды", 3 + 46 / 60.0 + 24.2 / 3600.0, 24 + 6 / 60.0 + 50 / 3600.0, DeepSkyKind.CLUSTER),
+    ORION("Туманность Ориона", 5 + 35 / 60.0 + 16.8 / 3600.0, -(5 + 23 / 60.0 + 15 / 3600.0), DeepSkyKind.NEBULA),
+    ANDROMEDA("Галактика Андромеды", 42 / 60.0 + 44.330 / 3600.0, 41 + 16 / 60.0 + 7.5 / 3600.0, DeepSkyKind.GALAXY),
     JUPITER("Юпитер", Body.Jupiter),
     VENUS("Венера", Body.Venus),
     MARS("Марс", Body.Mars),
@@ -65,16 +67,16 @@ internal enum class PlannerTarget(val label: String, private val direction: Sphe
     CASSIOPEIA("Кассиопея", SkyPattern.CASSIOPEIA),
     POLARIS("Полярная звезда", 424),
     SUMMER_TRIANGLE("Летний треугольник", SkyPattern.SUMMER_TRIANGLE),
-    DOUBLE_CLUSTER("Двойное скопление Персея", 2.343425, 57.142487), // NGC 869 and NGC 884
-    HYADES("Гиады", 4.496472, 16.948056),
-    BEEHIVE("Скопление Ясли", 8.670278, 19.621111),
+    DOUBLE_CLUSTER("Двойное скопление Персея", 2.343425, 57.142487, DeepSkyKind.CLUSTER), // NGC 869 and NGC 884
+    HYADES("Гиады", 4.496472, 16.948056, DeepSkyKind.CLUSTER),
+    BEEHIVE("Скопление Ясли", 8.670278, 19.621111, DeepSkyKind.CLUSTER),
     ORION_CONSTELLATION("Орион", SkyPattern.ORION),
     NORTHERN_CROSS("Северный Крест", SkyPattern.NORTHERN_CROSS),
     SOUTHERN_CROSS("Южный Крест", SkyPattern.SOUTHERN_CROSS),
     LEO_SICKLE("Серп Льва", SkyPattern.LEO_SICKLE),
-    ALPHA_PERSEI_CLUSTER("Скопление Альфы Персея", 51.617 / 15, 48.975), // Melotte 20
-    COMA_CLUSTER("Скопление Волос Вероники", 186.014 / 15, 25.652), // Melotte 111
-    PTOLEMY_CLUSTER("Скопление Птолемея", 17.896472, -34.841111), // M7
+    ALPHA_PERSEI_CLUSTER("Скопление Альфы Персея", 51.617 / 15, 48.975, DeepSkyKind.CLUSTER), // Melotte 20
+    COMA_CLUSTER("Скопление Волос Вероники", 186.014 / 15, 25.652, DeepSkyKind.CLUSTER), // Melotte 111
+    PTOLEMY_CLUSTER("Скопление Птолемея", 17.896472, -34.841111, DeepSkyKind.CLUSTER), // M7
     SIRIUS("Сириус", 2491),
     VEGA("Вега", 7001),
     CAPELLA("Капелла", 1708),
@@ -115,27 +117,28 @@ internal enum class PlannerTarget(val label: String, private val direction: Sphe
     TRIANGULUM("Треугольник", SkyPattern.TRIANGULUM),
     SCUTUM("Щит", SkyPattern.SCUTUM),
     ARIES("Овен", SkyPattern.ARIES),
-    M2("Шаровое скопление M2", 21.5575028, -0.8233056), // NGC7089
-    M3("Шаровое скопление M3", 13.7031194, 28.3754444), // NGC5272
-    M5("Шаровое скопление M5", 15.3093750, 2.0826944), // NGC5904
-    M8("Туманность Лагуна M8", 18.0614639, -24.3801667), // NGC6523
-    M13("Скопление Геркулеса M13", 16.6948972, 36.4613056), // NGC6205
-    M15("Шаровое скопление M15", 21.4995500, 12.1668333), // NGC7078
-    M17("Туманность Омега M17", 18.3464194, -16.1715278), // NGC6618
-    M20("Трёхраздельная туманность M20", 18.0450306, -22.9718889), // NGC6514
-    M27("Туманность Гантель M27", 19.9934389, 22.7210278), // NGC6853
-    M33("Галактика Треугольника M33", 1.5641361, 30.6602222), // NGC0598
-    M35("Скопление M35", 6.1514056, 24.3386389), // NGC2168
-    M36("Скопление M36", 5.6049278, 34.1407500), // NGC1960
-    M37("Скопление M37", 5.8717639, 32.5530000), // NGC2099
-    M38("Скопление M38", 5.4784694, 35.8549167), // NGC1912
-    M41("Скопление M41", 6.7666500, -20.7542222), // NGC2287
-    M57("Туманность Кольцо M57", 18.8930583, 33.0285833), // NGC6720
-    M81("Галактика Боде M81", 9.9258806, 69.0653056), // NGC3031
-    M82("Галактика Сигара M82", 9.9313139, 69.6793889), // NGC3034
-    M92("Шаровое скопление M92", 17.2853528, 43.1365278); // NGC6341
+    M2("Шаровое скопление M2", 21.5575028, -0.8233056, DeepSkyKind.CLUSTER), // NGC7089
+    M3("Шаровое скопление M3", 13.7031194, 28.3754444, DeepSkyKind.CLUSTER), // NGC5272
+    M5("Шаровое скопление M5", 15.3093750, 2.0826944, DeepSkyKind.CLUSTER), // NGC5904
+    M8("Туманность Лагуна M8", 18.0614639, -24.3801667, DeepSkyKind.NEBULA), // NGC6523
+    M13("Скопление Геркулеса M13", 16.6948972, 36.4613056, DeepSkyKind.CLUSTER), // NGC6205
+    M15("Шаровое скопление M15", 21.4995500, 12.1668333, DeepSkyKind.CLUSTER), // NGC7078
+    M17("Туманность Омега M17", 18.3464194, -16.1715278, DeepSkyKind.NEBULA), // NGC6618
+    M20("Трёхраздельная туманность M20", 18.0450306, -22.9718889, DeepSkyKind.NEBULA), // NGC6514
+    M27("Туманность Гантель M27", 19.9934389, 22.7210278, DeepSkyKind.NEBULA), // NGC6853
+    M33("Галактика Треугольника M33", 1.5641361, 30.6602222, DeepSkyKind.GALAXY), // NGC0598
+    M35("Скопление M35", 6.1514056, 24.3386389, DeepSkyKind.CLUSTER), // NGC2168
+    M36("Скопление M36", 5.6049278, 34.1407500, DeepSkyKind.CLUSTER), // NGC1960
+    M37("Скопление M37", 5.8717639, 32.5530000, DeepSkyKind.CLUSTER), // NGC2099
+    M38("Скопление M38", 5.4784694, 35.8549167, DeepSkyKind.CLUSTER), // NGC1912
+    M41("Скопление M41", 6.7666500, -20.7542222, DeepSkyKind.CLUSTER), // NGC2287
+    M57("Туманность Кольцо M57", 18.8930583, 33.0285833, DeepSkyKind.NEBULA), // NGC6720
+    M81("Галактика Боде M81", 9.9258806, 69.0653056, DeepSkyKind.GALAXY), // NGC3031
+    M82("Галактика Сигара M82", 9.9313139, 69.6793889, DeepSkyKind.GALAXY), // NGC3034
+    M92("Шаровое скопление M92", 17.2853528, 43.1365278, DeepSkyKind.CLUSTER); // NGC6341
 
-    constructor(label: String, raHours: Double, decDegrees: Double) : this(label, Spherical(decDegrees, 15 * raHours, 1.0))
+    constructor(label: String, raHours: Double, decDegrees: Double, kind: DeepSkyKind) :
+        this(label, Spherical(decDegrees, 15 * raHours, 1.0), deepSkyKind = kind)
     constructor(label: String, body: Body) : this(label, null, body)
     constructor(label: String, starId: Int) : this(label, skyMapStarDirection(starId))
     constructor(label: String, pattern: SkyPattern) : this(label, pattern.centre, pattern = pattern)
@@ -144,6 +147,12 @@ internal enum class PlannerTarget(val label: String, private val direction: Sphe
         null -> PlannerTiming.DARK_SKY
         Body.Moon -> PlannerTiming.MOON
         else -> PlannerTiming.PLANET
+    }
+
+    fun photoObjectDirection(): StarRay? = when (deepSkyKind) {
+        DeepSkyKind.GALAXY, DeepSkyKind.CLUSTER ->
+            checkNotNull(direction).toVector(Time(0.0)).let { StarRay(it.x, it.y, it.z) }
+        else -> null
     }
 
     fun fixedEquatorialAt(time: Time) = rotationEqjEqd(time).rotate(checkNotNull(direction).toVector(time)).toEquatorial()

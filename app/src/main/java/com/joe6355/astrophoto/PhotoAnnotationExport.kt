@@ -35,7 +35,8 @@ internal fun annotationFileName(source: ImageSourceReference): String =
 
 /** Encode upright source pixels in bounded decode tiles and draw the same overlay as the viewer. */
 internal suspend fun renderAnnotatedJpeg(context: Context, source: ImageSourceReference,
-    solution: PhotoStarSolution, includeStars: Boolean, includeLines: Boolean = true): File = withContext(Dispatchers.IO) {
+    solution: PhotoStarSolution, includeStars: Boolean, includeLines: Boolean = true,
+    includeObjects: Boolean = false): File = withContext(Dispatchers.IO) {
     val cache = File(context.cacheDir, ANNOTATION_CACHE)
     check(cache.isDirectory || cache.mkdirs() || cache.isDirectory)
     val expired = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
@@ -64,7 +65,8 @@ internal suspend fun renderAnnotatedJpeg(context: Context, source: ImageSourceRe
                 canvas.restore()
                 val unit = (minOf(size.width, size.height) / 400f).coerceAtLeast(0.25f)
                 PhotoStarOverlay().draw(canvas, solution, decoder, PhotoViewport(size, size), size.width.toFloat(),
-                    size.height.toFloat(), unit, 12 * unit, includeStars = includeStars, includeLines = includeLines)
+                    size.height.toFloat(), unit, 12 * unit, includeStars = includeStars, includeLines = includeLines,
+                    includeObjects = includeObjects)
                 currentCoroutineContext().ensureActive()
                 file.outputStream().buffered().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
             } finally { bitmap.recycle() }
@@ -99,7 +101,7 @@ internal suspend fun saveAnnotatedJpeg(context: Context, file: File, name: Strin
 
 @Composable
 internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: PhotoStarSolution?,
-    showStarNames: Boolean, showFigureLines: Boolean) {
+    showStarNames: Boolean, showFigureLines: Boolean, showObjects: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var dialog by remember(source) { mutableStateOf(false) }
@@ -107,6 +109,8 @@ internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: Phot
     var busy by remember(source) { mutableStateOf(false) }
     var message by remember(source) { mutableStateOf<String?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf<String?>(null) }
+    val hasNonStarMarks = solution != null &&
+        (solution.figures.isNotEmpty() || (showObjects && solution.objects.isNotEmpty()))
     val saveDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { uri ->
         val file = pendingFile?.let { File(File(context.cacheDir, ANNOTATION_CACHE), it) }
         pendingFile = null
@@ -129,7 +133,7 @@ internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: Phot
     fun export(share: Boolean) {
         val annotations = solution ?: return
         val name = annotationFileName(source)
-        val stars = includeStars || annotations.figures.isEmpty()
+        val stars = includeStars || !hasNonStarMarks
         dialog = false
         message = null
         busy = true
@@ -137,7 +141,8 @@ internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: Phot
             var file: File? = null
             var retain = false
             try {
-                val rendered = renderAnnotatedJpeg(context, source, annotations, stars, includeLines = showFigureLines)
+                val rendered = renderAnnotatedJpeg(context, source, annotations, stars, includeLines = showFigureLines,
+                    includeObjects = showObjects)
                 file = rendered
                 if (share) {
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", rendered, name)
@@ -170,10 +175,10 @@ internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: Phot
     if (dialog && solution != null) AlertDialog(
         onDismissRequest = { dialog = false }, title = { Text("JPEG с подписями") },
         text = {
-            if (solution.figures.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (hasNonStarMarks && solution.labels.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = includeStars, onCheckedChange = { includeStars = it })
                 Text("Имена отдельных звёзд")
-            } else Text("Имена распознанных звёзд будут на фото")
+            } else if (!hasNonStarMarks) Text("Имена распознанных звёзд будут на фото")
         },
         confirmButton = { TextButton(onClick = { export(false) }) { Text("Сохранить") } },
         dismissButton = { TextButton(onClick = { export(true) }) { Text("Поделиться") } }

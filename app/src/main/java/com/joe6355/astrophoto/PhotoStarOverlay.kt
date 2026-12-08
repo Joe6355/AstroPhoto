@@ -9,6 +9,7 @@ import android.graphics.Typeface
 /** Draws outlines and screen-sized labels at points in the original, unrotated photo. */
 internal class PhotoStarOverlay {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffd3f4ff.toInt() }
+    private val objectInk = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffffd491.toInt() }
     private val backdrop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xe6101a23.toInt() }
     private val figureLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xdb84efd1.toInt()
@@ -23,7 +24,7 @@ internal class PhotoStarOverlay {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
-    private data class Mark(val point: PointF, val name: String, val dimmed: Boolean)
+    private data class Mark(val point: PointF, val name: String, val dimmed: Boolean = false, val projected: Boolean = false)
     private var titleHits = emptyList<Pair<String, RectF>>()
 
     fun figureAt(x: Float, y: Float): String? =
@@ -31,9 +32,11 @@ internal class PhotoStarOverlay {
 
     fun draw(canvas: Canvas, solution: PhotoStarSolution, source: PhotoRegionSource, viewport: PhotoViewport,
         width: Float, height: Float, dp: Float, textSize: Float, selectedFigure: String? = null,
-        includeStars: Boolean = true, includeLines: Boolean = true) {
+        includeStars: Boolean = true, includeLines: Boolean = true, includeObjects: Boolean = false) {
         ink.textSize = textSize
         ink.strokeWidth = dp
+        objectInk.textSize = textSize
+        objectInk.strokeWidth = dp
         figureText.textSize = textSize
         figureLine.strokeWidth = 1.5f * dp
         figureShadow.strokeWidth = 3.5f * dp
@@ -55,7 +58,10 @@ internal class PhotoStarOverlay {
         val highlighted = solution.figures.firstOrNull { it.name == selectedFigure }
         val selectedPoints = highlighted?.lines.orEmpty().flatMap { listOf(it.start, it.end) }.toSet()
         val showCatalogueNumbers = viewport.zoom >= 1.7f || labels.all { it.name.startsWith("HIP ") }
-        val marks = labels.mapNotNull { label ->
+        val objects = if (includeObjects) solution.objects.mapNotNull { obj ->
+            screenPoint(obj.point.x, obj.point.y).takeIf(::isVisible)?.let { Mark(it, obj.name, projected = true) }
+        } else emptyList()
+        val marks = objects + labels.mapNotNull { label ->
             if (!showCatalogueNumbers && label.name.startsWith("HIP ")) return@mapNotNull null
             screenPoint(label.x, label.y).takeIf(::isVisible)?.let {
                 Mark(it, label.name, highlighted != null && PhotoPoint(label.x, label.y) !in selectedPoints)
@@ -117,16 +123,16 @@ internal class PhotoStarOverlay {
         }
         titleHits = titles.map { (name, box) -> name to RectF(box).apply { inset(-4 * dp, -4 * dp) } }
 
-        fun useStarOpacity(mark: Mark) {
-            ink.alpha = if (mark.dimmed) 88 else 255
+        fun markInk(mark: Mark): Paint {
             backdrop.alpha = if (mark.dimmed) 100 else 230
+            return (if (mark.projected) objectInk else ink).apply { alpha = if (mark.dimmed) 88 else 255 }
         }
 
         val placed = mutableListOf<Pair<Mark, RectF>>()
         for (mark in marks) {
             val x = mark.point.x
             val y = mark.point.y
-            val labelWidth = ink.measureText(mark.name) + 2 * padding
+            val labelWidth = markInk(mark).measureText(mark.name) + 2 * padding
             val choices = listOf(
                 PointF(x + gap, y - labelHeight - 2 * dp),
                 PointF(x - gap - labelWidth, y - labelHeight - 2 * dp),
@@ -139,24 +145,32 @@ internal class PhotoStarOverlay {
             placed += mark to box
         }
         for ((mark, box) in placed) {
-            useStarOpacity(mark)
             val x = mark.point.x
             val y = mark.point.y
-            canvas.drawLine(x, y, x.coerceIn(box.left, box.right), y.coerceIn(box.top, box.bottom), ink)
+            canvas.drawLine(x, y, x.coerceIn(box.left, box.right), y.coerceIn(box.top, box.bottom), markInk(mark))
         }
         for (mark in marks) {
-            useStarOpacity(mark)
+            val paint = markInk(mark)
             val x = mark.point.x
             val y = mark.point.y
-            canvas.drawCircle(x, y, 4 * dp, backdrop)
-            ink.style = Paint.Style.STROKE
-            canvas.drawCircle(x, y, 3 * dp, ink)
-            ink.style = Paint.Style.FILL
+            paint.style = Paint.Style.STROKE
+            if (mark.projected) {
+                val radius = 4 * dp
+                canvas.save()
+                canvas.rotate(45f, x, y)
+                canvas.drawRect(x - radius, y - radius, x + radius, y + radius, backdrop)
+                canvas.drawRect(x - radius, y - radius, x + radius, y + radius, paint)
+                canvas.restore()
+            } else {
+                canvas.drawCircle(x, y, 4 * dp, backdrop)
+                canvas.drawCircle(x, y, 3 * dp, paint)
+            }
+            paint.style = Paint.Style.FILL
         }
         for ((mark, box) in placed) {
-            useStarOpacity(mark)
+            val paint = markInk(mark)
             canvas.drawRoundRect(box, 3 * dp, 3 * dp, backdrop)
-            canvas.drawText(mark.name, box.left + padding, box.top + padding / 2 - font.ascent, ink)
+            canvas.drawText(mark.name, box.left + padding, box.top + padding / 2 - font.ascent, paint)
         }
         for ((name, box) in titles) {
             val dimmed = highlighted != null && name != highlighted.name

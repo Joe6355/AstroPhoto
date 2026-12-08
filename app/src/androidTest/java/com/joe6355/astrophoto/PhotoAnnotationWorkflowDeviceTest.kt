@@ -44,13 +44,14 @@ class PhotoAnnotationWorkflowDeviceTest {
         val middle = PhotoPoint(0.8f, 0.25f)
         val figure = PhotoSkyFigure("Кассиопея", listOf(PhotoSkyLine(first, middle),
             PhotoSkyLine(middle, PhotoPoint(0.8f, 0.55f))))
+        val galaxy = PhotoSkyObject(PlannerTarget.M82, PhotoPoint(0.75f, 0.7f))
         val solution = PhotoStarSolution(StarRay(0.0, 0.0, -1.0), 3,
-            listOf(PhotoStarLabel(0.4f, 0.8f, "Шедар")), listOf(figure))
+            listOf(PhotoStarLabel(0.4f, 0.8f, "Шедар")), listOf(figure), listOf(galaxy))
         try {
             runBlocking {
                 val figuresOnly = renderAnnotatedJpeg(context, source, solution, includeStars = false)
                 try {
-                    val named = renderAnnotatedJpeg(context, source, solution, includeStars = true)
+                    val named = renderAnnotatedJpeg(context, source, solution, includeStars = true, includeObjects = true)
                     try {
                         val output = BitmapFactory.decodeFile(figuresOnly.path)!!
                         val withNames = BitmapFactory.decodeFile(named.path)!!
@@ -64,6 +65,10 @@ class PhotoAnnotationWorkflowDeviceTest {
                             val spot = starX - 12..starX + 12
                             assertTrue(spot.any { Color.blue(withNames.getPixel(it, starY)) > 115 })
                             assertTrue(spot.none { Color.blue(output.getPixel(it, starY)) > 115 })
+                            val objectX = (height * (1 - galaxy.point.y)).toInt()
+                            val objectY = (width * galaxy.point.x).toInt()
+                            assertTrue(hasGoldMarker(withNames, objectX, objectY))
+                            assertFalse(hasGoldMarker(output, objectX, objectY))
                         } finally { output.recycle(); withNames.recycle() }
                         if (Build.VERSION.SDK_INT >= 29) {
                             val saved = saveAnnotatedJpeg(context, named, "${UUID.randomUUID()}_qa.jpg")
@@ -108,4 +113,9 @@ class PhotoAnnotationWorkflowDeviceTest {
     }
 
     private fun hash(file: File): ByteArray = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+
+    private fun hasGoldMarker(image: Bitmap, x: Int, y: Int): Boolean = (x - 18..x + 18).any { sample ->
+        val color = image.getPixel(sample, y)
+        Color.red(color) > Color.green(color) + 15 && Color.green(color) > Color.blue(color) + 25
+    }
 }
