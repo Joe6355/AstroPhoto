@@ -103,13 +103,16 @@ class PhotoAnnotationWorkflowDeviceTest {
                 .put("file", source.legacyFilePath).put("figures", JSONArray(listOf(figure)))
             context.getSharedPreferences("astrophoto_photo_figures", 0).edit()
                 .putString(source.relativePath + source.displayName, legacy.toString()).commit()
-            assertTrue(PhotoFigureJournal.entries(context).any { it.photo == source && figure in it.figures })
+            assertTrue(PhotoFigureJournal.entries(context).any {
+                it.photo == source && figure in it.figures && PlannerTarget.CASSIOPEIA in it.catalogueMatches
+            })
             var opened: Pair<ImageSourceReference, PlannerTarget>? = null
             compose.setContent {
                 AstroPhotoTheme {
                     PhotoFigureJournalDialog(listOf(session), onOpen = { photo, name -> opened = photo to name }) {}
                 }
             }
+            compose.onNodeWithTag("photo-journal-search").performTextInput("Касси")
             compose.waitUntil(10_000) { compose.onAllNodesWithText(figure).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(figure).performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText(session.sessionName).fetchSemanticsNodes().isNotEmpty() }
@@ -169,7 +172,7 @@ class PhotoAnnotationWorkflowDeviceTest {
             compose.setContent {
                 AstroPhotoTheme { PhotoFigureJournalDialog(listOf(session), { photo, selected -> opened = photo to selected }) {} }
             }
-            compose.onNodeWithTag("photo-journal-search").performTextInput("Луна")
+            compose.onNodeWithTag("photo-journal-search").performTextInput("Лун")
             compose.onNodeWithText(target.label).performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText(photoName).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Цель съёмки").assertIsDisplayed()
