@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.exifinterface.media.ExifInterface
@@ -80,6 +81,7 @@ class PhotoAnnotationWorkflowDeviceTest {
 
     @Test fun journalOpensARecognisedPhotoAndShowsItsSession() {
         val fixture = File.createTempFile("journal-frame-", ".jpg", context.cacheDir)
+        fixture.writeBytes(byteArrayOf(1)) // The index checks access without decoding the image.
         val folder = "Session_QA_${UUID.randomUUID()}"
         val source = ImageSourceReference(fixture.name, "Pictures/AstroPhoto/$folder/Lights/JPEG/", null, fixture.path)
         val session = SessionSummary(folder, "Проверочная съёмка", "Pictures/AstroPhoto/$folder/", 0, 1, 0, 0, "")
@@ -93,7 +95,9 @@ class PhotoAnnotationWorkflowDeviceTest {
                     PhotoFigureJournalDialog(listOf(session), onOpen = { photo, name -> opened = photo to name }) {}
                 }
             }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(figure).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(figure).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(session.sessionName).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(session.sessionName).assertIsDisplayed()
             compose.onNodeWithText(source.displayName).performClick()
             compose.runOnIdle { assertEquals(source to figure, opened) }
