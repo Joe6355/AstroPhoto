@@ -58,6 +58,21 @@ class StarFrameAlignmentTest {
         assertNull(matchStarFrame(image, first, skyRay(310.0, 20.0)))
     }
 
+    @Test fun rejectsSparseMatchesEvenWhenTwoSeedStarsGiveAnExactRotation() {
+        val centre = skyRay(213.0, 56.0)
+        val expected = skyRay(227.0, 50.0)
+        val sky = catalogueAt(213.0, 56.0, 71.0)
+        val unrelated = skyRay(205.0, 4.0)
+        assertNull(matchStarFrame(image, sky.take(6) + unrelated + skyRay(260.0, 3.0), expected))
+        assertNull(matchStarFrame(image, sky.take(7) + unrelated, expected))
+        val solution = matchStarFrame(image, sky.take(8), expected)
+        assertNotNull(solution)
+        assertEquals(8, solution!!.matchedStars)
+        assertTrue(solution.centre.angleTo(centre) < 0.01)
+        val competitor = catalogueAt(240.0, 53.0, -26.0).take(7)
+        assertNull(matchStarFrame(image, sky.take(8) + competitor, expected))
+    }
+
     @Test fun horizontalCatalogueAxesAgreeWithTheExistingPlanner() {
         val bytes = ByteArrayOutputStream().also { output ->
             DataOutputStream(output).use {

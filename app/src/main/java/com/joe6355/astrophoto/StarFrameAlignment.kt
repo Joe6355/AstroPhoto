@@ -70,7 +70,9 @@ internal fun FinderOptics.rayAt(x: Double, y: Double, imageWidth: Int, imageHeig
 internal data class StarFrameSolution(val centre: StarRay, val matchedStars: Int, val rmsDegrees: Double)
 
 private val jpegCentre = StarRay(0.0, 0.0, -1.0)
-internal const val STAR_ALIGNMENT_MIN_MATCHES = 6
+internal const val STAR_ALIGNMENT_MIN_MATCHES = 8
+private const val solutionMatchMargin = 2
+private const val competingSolutionMinMatches = STAR_ALIGNMENT_MIN_MATCHES - solutionMatchMargin
 internal const val STAR_ALIGNMENT_SEARCH_DEGREES = 35.0
 private const val pairToleranceDegrees = 0.65
 private val pointToleranceRadians = Math.toRadians(0.6)
@@ -136,7 +138,8 @@ internal fun matchStarFrame(observed: List<StarRay>, catalogue: List<StarRay>, e
     }
     val ranked = solutions.sortedWith(solutionOrder)
     val best = ranked.firstOrNull() ?: return null
-    if (ranked.getOrNull(1)?.let { best.matchedStars - it.matchedStars < 2 } == true) return null
+    if (best.matchedStars < STAR_ALIGNMENT_MIN_MATCHES) return null
+    if (ranked.getOrNull(1)?.let { best.matchedStars - it.matchedStars < solutionMatchMargin } == true) return null
     return best
 }
 
@@ -152,7 +155,7 @@ private fun verifyStarRotation(skyBasis: StarBasis, localImage: List<StarRay>, i
     var maxX = Double.NEGATIVE_INFINITY
     var maxY = Double.NEGATIVE_INFINITY
     for (i in localImage.indices) {
-        if (hits + localImage.size - i < STAR_ALIGNMENT_MIN_MATCHES) return null
+        if (hits + localImage.size - i < competingSolutionMinMatches) return null
         val direction = skyBasis.direction(localImage[i])
         var nearest = -1
         var similarity = pointTolerance
@@ -177,7 +180,8 @@ private fun verifyStarRotation(skyBasis: StarBasis, localImage: List<StarRay>, i
         maxX = maxOf(maxX, image[i].x)
         maxY = maxOf(maxY, image[i].y)
     }
-    if (hits < STAR_ALIGNMENT_MIN_MATCHES || maxX - minX < 0.12 || maxY - minY < 0.12) return null
+    // A weaker candidate can still make an otherwise acceptable solution ambiguous.
+    if (hits < competingSolutionMinMatches || maxX - minX < 0.12 || maxY - minY < 0.12) return null
     val rms = sqrt(errorSquared / hits)
     return StarFrameSolution(centre, hits, rms).takeIf { rms <= 0.4 }
 }
