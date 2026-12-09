@@ -572,7 +572,7 @@ private fun SavedPhotoDialog(uri: Uri, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SavedPhotoFrame(photo: ImageSourceReference?, initialTarget: PlannerTarget? = null, onDismiss: () -> Unit) {
+internal fun SavedPhotoFrame(photo: ImageSourceReference?, initialTarget: PlannerTarget? = null, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(AstroColors.Background).safeDrawingPadding().padding(16.dp)) {
             TextButton(onClick = onDismiss) { Text("Назад") }

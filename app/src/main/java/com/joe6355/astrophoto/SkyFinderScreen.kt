@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -107,15 +108,28 @@ private fun finderAim(guide: SkyGuide, now: Instant, resumed: Boolean,
 @Composable
 internal fun SkyFinderDialog(guide: SkyGuide, now: Instant, cameraPermission: Boolean, requestCamera: () -> Unit,
                              onBack: () -> Unit, onCamera: () -> Unit, onCalibrationChanged: (FinderCorrection?) -> Unit) {
+    var showPhotos by rememberSaveable(guide.target) { mutableStateOf(false) }
+    if (showPhotos) {
+        val context = LocalContext.current.applicationContext
+        val sessions by produceState<List<SessionSummary>?>(null, context) {
+            value = SessionBrowserRepository(context).loadSessions()
+        }
+        var photo by remember { mutableStateOf<ImageSourceReference?>(null) }
+        PhotoFigureJournalDialog(sessions, onOpen = { frame, _ -> photo = frame }, initialTarget = guide.target,
+            onDismiss = { showPhotos = false })
+        photo?.let { SavedPhotoFrame(it, initialTarget = guide.target) { photo = null } }
+        return
+    }
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        SkyFinderScreen(guide, now, cameraPermission, requestCamera, onBack, onCamera, onCalibrationChanged)
+        SkyFinderScreen(guide, now, cameraPermission, requestCamera, onBack, onCamera, onCalibrationChanged,
+            onOpenPhotos = { showPhotos = true })
     }
 }
 
 @Composable
 private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boolean,
                             requestCamera: () -> Unit, onBack: () -> Unit, onCamera: () -> Unit,
-                            onCalibrationChanged: (FinderCorrection?) -> Unit) {
+                            onCalibrationChanged: (FinderCorrection?) -> Unit, onOpenPhotos: () -> Unit) {
     val (place, target) = guide
     val resumed = finderResumed()
     val aim = finderAim(guide, now, resumed)
@@ -198,6 +212,7 @@ private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boo
             if (above && failed) AstroTextButton("Повторить подключение камеры", { attempt++ })
             if (above) AstroPrimaryButton("К съёмке", onCamera, Modifier.fillMaxWidth(), enabled = !busy)
             else AstroSecondaryButton("Выбрать другой объект", onBack, Modifier.fillMaxWidth())
+            AstroSecondaryButton("Мои кадры", onOpenPhotos, Modifier.fillMaxWidth())
             if (guide.correction != null) AstroTextButton("Поправка ${guide.correction.source.label} · Сбросить", { onCalibrationChanged(null) })
             else if (canCalibrate) AstroTextButton("Калибровать по Луне", { calibrating = true; calibrationError = false })
         }

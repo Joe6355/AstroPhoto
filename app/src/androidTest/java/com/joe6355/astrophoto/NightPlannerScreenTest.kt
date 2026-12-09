@@ -111,6 +111,17 @@ class NightPlannerScreenTest {
         compose.onNode(hasText("Полярная звезда") and !hasClickAction()).assertIsDisplayed()
     }
 
+    @Test fun selectedPhotoJournalReturnsToTheSameGuidanceWithoutCameraPermission() {
+        openWith(customPlannerPlace("89.9", "0", "UTC")!!)
+        compose.onNodeWithTag("planner-target-PLEIADES").performScrollTo().performClick()
+        compose.onNodeWithText("Мои кадры").performScrollTo().performClick()
+        compose.onNodeWithText(PlannerTarget.PLEIADES.photoFigureLabel).assertIsDisplayed()
+        compose.onNodeWithText("Название объекта или M38").assertDoesNotExist()
+        compose.onNode(hasText("Назад") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithTag("finder-feed").assertIsDisplayed()
+        compose.onNode(hasText("Плеяды") and hasAnyAncestor(isDialog()) and !hasClickAction()).assertIsDisplayed()
+    }
+
     @Test fun oldCityIsAvailableAsFallbackAndGpsNeverSavesCoordinates() {
         preferences.edit().putBoolean("device", false).putString("name", "Москва").putString("latitude", "55.75")
             .putString("longitude", "37.62").putString("zone", "Europe/Moscow").commit()

@@ -125,22 +125,24 @@ internal object PhotoFigureJournal {
 }
 
 @Composable
-internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>, onOpen: (ImageSourceReference, PlannerTarget) -> Unit,
-    onDismiss: () -> Unit) {
+internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (ImageSourceReference, PlannerTarget) -> Unit,
+    initialTarget: PlannerTarget? = null, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val revision by PhotoFigureJournal.revision.collectAsState()
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    val selected = chosen?.let(journalTargetsById::get)
+    val selected = initialTarget ?: chosen?.let(journalTargetsById::get)
     val entries by produceState<List<PhotoFigureEntry>?>(null, revision) {
         value = withContext(Dispatchers.IO) { PhotoFigureJournal.entries(context) }
     }
-    val sessionsByTarget = remember(sessions) { sessions.filter { it.lightFrames > 0 }.groupBy { it.skyTarget } }
-    val matches by produceState<List<PhotoJournalMatch>?>(null, entries, selected, sessionsByTarget) {
+    val sessionsByTarget = remember(sessions) { sessions.orEmpty().filter { it.lightFrames > 0 }.groupBy { it.skyTarget } }
+    val matches by produceState<List<PhotoJournalMatch>?>(null, entries, selected, sessions) {
         value = null
         val selection = selected ?: return@produceState
+        val indexed = entries ?: return@produceState
+        if (sessions == null) return@produceState
         value = withContext(Dispatchers.IO) {
-            val measured = entries.orEmpty().asSequence().filter { selection in it.catalogueMatches }
+            val measured = indexed.asSequence().filter { selection in it.catalogueMatches }
                 .mapNotNull { PhotoFigureJournal.resolve(context, it.photo) }
                 .map { PhotoJournalMatch(it) }.toList()
             val repository = SessionFramesRepository(context)
@@ -165,7 +167,7 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>, onOpen: (I
                 .thenByDescending { it in available }.thenBy { it.photoFigureLabel }
         )
     }
-    val dismiss = { if (chosen == null) onDismiss() else chosen = null }
+    val dismiss = { if (initialTarget != null || chosen == null) onDismiss() else chosen = null }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(AstroColors.Background).safeDrawingPadding().padding(16.dp)) {
             TextButton(onClick = dismiss) { Text("Назад") }
@@ -178,7 +180,7 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>, onOpen: (I
                 selected == null && targets.isEmpty() -> Text("Объект не найден")
                 selected != null && matches.orEmpty().isEmpty() -> Text(if (selected.body == null)
                     "Кадров пока нет. Откройте JPEG и нажмите «Звёзды»." else
-                    "Здесь появятся кадры серий, снятых с этой целью на карте неба.")
+                    "Кадров пока нет. Здесь появятся кадры серий, снятых с этой целью на карте неба.")
                 else -> LazyColumn {
                     if (selected == null) items(targets, key = { it.name }) { target ->
                         TextButton(onClick = { chosen = target.name }, modifier = Modifier.fillMaxWidth()) {
@@ -186,7 +188,7 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>, onOpen: (I
                         }
                     } else items(matches.orEmpty(), key = { it.photo.journalKey() ?: it.photo.displayName }) { match ->
                         val folder = photoFigureSessionFolder(match.photo)
-                        val session = match.sessionName ?: sessions.firstOrNull { it.folderName == folder }?.sessionName
+                        val session = match.sessionName ?: sessions?.firstOrNull { it.folderName == folder }?.sessionName
                         TextButton(onClick = { onOpen(match.photo, selected) }, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 Text(match.photo.displayName)
