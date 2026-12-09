@@ -115,7 +115,7 @@ class NightPlannerScreenTest {
         openWith(customPlannerPlace("89.9", "0", "UTC")!!)
         compose.onNodeWithTag("planner-target-PLEIADES").performScrollTo().performClick()
         compose.onNodeWithText("Мои кадры").performScrollTo().performClick()
-        compose.onNodeWithText(PlannerTarget.PLEIADES.photoFigureLabel).assertIsDisplayed()
+        compose.onNode(hasText(PlannerTarget.PLEIADES.photoFigureLabel) and hasAnyAncestor(isDialog())).assertIsDisplayed()
         compose.onNodeWithText("Название объекта или M38").assertDoesNotExist()
         compose.onNode(hasText("Назад") and hasAnyAncestor(isDialog())).performClick()
         compose.onNodeWithTag("finder-feed").assertIsDisplayed()
