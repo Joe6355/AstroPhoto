@@ -246,7 +246,7 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (
                         items(targets, key = { it.name }) { target ->
                             val type = target.journalCategory
                             Surface(onClick = { focus.clearFocus(); chosen = target.name }, shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainer) {
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -267,7 +267,7 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (
                     else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(matches.orEmpty(), key = { it.key }) { match ->
                             Surface(onClick = { onOpen(match.photo, selected) }, shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainer) {
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)) {
                                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                                     Text(match.photo.displayName, style = MaterialTheme.typography.titleSmall)
                                     Text(match.sessionName ?: "Вне сессии", style = MaterialTheme.typography.bodySmall)

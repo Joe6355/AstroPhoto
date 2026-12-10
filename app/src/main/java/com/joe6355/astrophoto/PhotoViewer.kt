@@ -283,9 +283,9 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 if (layersOpen) AlertDialog(onDismissRequest = { layersOpen = false },
                     title = { Text("Слои на фото") }, text = {
                         Column {
-                            if (hasNames) PhotoLayerSwitch("Имена звёзд", "photo-star-names", showStarNames) { showStarNames = it }
-                            if (hasFigures) PhotoLayerSwitch("Линии созвездий", "photo-figure-lines", showFigureLines) { showFigureLines = it }
-                            if (hasObjects) PhotoLayerSwitch("Объекты дальнего космоса", "photo-sky-objects", showObjects) { showObjects = it }
+                            PhotoLayerSwitch("Имена звёзд", "photo-star-names", hasNames, showStarNames) { showStarNames = it }
+                            PhotoLayerSwitch("Линии созвездий", "photo-figure-lines", hasFigures, showFigureLines) { showFigureLines = it }
+                            PhotoLayerSwitch("Объекты дальнего космоса", "photo-sky-objects", hasObjects, showObjects) { showObjects = it }
                         }
                     }, confirmButton = { TextButton(onClick = { layersOpen = false }) { Text("Готово") } })
             }
@@ -294,11 +294,15 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
 }
 
 @Composable
-private fun PhotoLayerSwitch(label: String, tag: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun PhotoLayerSwitch(label: String, tag: String, available: Boolean, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(tag)
-        .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        .toggleable(value = available && checked, enabled = available, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = null)
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (!available) Text("Нет на этом кадре", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = available && checked, enabled = available, onCheckedChange = null)
     }
 }
