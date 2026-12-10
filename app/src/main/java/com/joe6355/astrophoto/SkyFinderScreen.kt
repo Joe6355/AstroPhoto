@@ -107,31 +107,38 @@ private fun finderAim(guide: SkyGuide, now: Instant, resumed: Boolean,
 
 @Composable
 internal fun SkyFinderDialog(guide: SkyGuide, now: Instant, cameraPermission: Boolean, requestCamera: () -> Unit,
-                             onBack: () -> Unit, onCamera: () -> Unit, onCalibrationChanged: (FinderCorrection?) -> Unit) {
-    var showPhotos by rememberSaveable(guide.target) { mutableStateOf(false) }
-    if (showPhotos) {
-        val context = LocalContext.current.applicationContext
-        val sessions by produceState<List<SessionSummary>?>(null, context) {
-            value = SessionBrowserRepository(context).loadSessions()
-        }
-        var photo by remember { mutableStateOf<ImageSourceReference?>(null) }
-        PhotoFigureJournalDialog(sessions, onOpen = { frame, _ -> photo = frame }, initialTarget = guide.target,
-            onDismiss = { showPhotos = false })
-        photo?.let { SavedPhotoFrame(it, initialTarget = guide.target) { photo = null } }
-        return
+                             onBack: () -> Unit, onCamera: () -> Unit, onCalibrationChanged: (FinderCorrection?) -> Unit): Unit = key(guide.target) {
+    val context = LocalContext.current.applicationContext
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var photoKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val revision by PhotoFigureJournal.revision.collectAsState()
+    val sessions by produceState<List<SessionSummary>?>(null, expanded) {
+        if (expanded && value == null) value = SessionBrowserRepository(context).loadSessions()
     }
-    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        SkyFinderScreen(guide, now, cameraPermission, requestCamera, onBack, onCamera, onCalibrationChanged,
-            onOpenPhotos = { showPhotos = true })
+    val photos by produceState<List<PhotoJournalMatch>?>(null, sessions, revision, expanded) {
+        val available = sessions ?: return@produceState
+        if (expanded) value = PhotoFigureJournal.matches(context, guide.target, available).asReversed()
+    }
+    val back = { if (expanded) expanded = false else onBack() }
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        SkyFinderScreen(guide, now, cameraPermission, requestCamera, back, onCamera, onCalibrationChanged,
+            expanded, { expanded = it }, photos, { photoKey = it.key }, photoKey == null, onBack)
+    }
+    photoKey?.let { key ->
+        val photo = photos?.firstOrNull { it.key == key }
+        if (photo != null) SavedPhotoFrame(photo.photo, initialTarget = guide.target) { photoKey = null }
+        else if (photos != null) LaunchedEffect(key) { photoKey = null }
     }
 }
 
 @Composable
 private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boolean,
                             requestCamera: () -> Unit, onBack: () -> Unit, onCamera: () -> Unit,
-                            onCalibrationChanged: (FinderCorrection?) -> Unit, onOpenPhotos: () -> Unit) {
+                            onCalibrationChanged: (FinderCorrection?) -> Unit, photosExpanded: Boolean,
+                            onPhotosExpanded: (Boolean) -> Unit, photos: List<PhotoJournalMatch>?,
+                            onOpenPhoto: (PhotoJournalMatch) -> Unit, visible: Boolean, onChooseTarget: () -> Unit) {
     val (place, target) = guide
-    val resumed = finderResumed()
+    val resumed = finderResumed() && visible
     val aim = finderAim(guide, now, resumed)
     val daylight = remember(place, now) { sunAboveHorizon(place, now) }
     val above = aim.above
@@ -182,6 +189,9 @@ private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boo
             }, Modifier.align(Alignment.TopStart).padding(12.dp)
                 .background(Color.Black.copy(alpha = .72f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 5.dp)
                 .testTag("finder-feed"), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            if (photosExpanded) Text(aim.status, Modifier.align(Alignment.BottomCenter).padding(8.dp)
+                .background(Color.Black.copy(alpha = .72f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                color = Color.White, style = MaterialTheme.typography.labelMedium)
         }
     }
     val instructions: @Composable (Modifier) -> Unit = { modifier ->
@@ -210,11 +220,20 @@ private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boo
                 style = MaterialTheme.typography.bodySmall)
             if (above && !cameraPermission) AstroSecondaryButton("Включить камеру", requestCamera, Modifier.fillMaxWidth())
             if (above && failed) AstroTextButton("Повторить подключение камеры", { attempt++ })
-            if (above) AstroPrimaryButton("К съёмке", onCamera, Modifier.fillMaxWidth(), enabled = !busy)
-            else AstroSecondaryButton("Выбрать другой объект", onBack, Modifier.fillMaxWidth())
-            AstroSecondaryButton("Мои кадры", onOpenPhotos, Modifier.fillMaxWidth())
             if (guide.correction != null) AstroTextButton("Поправка ${guide.correction.source.label} · Сбросить", { onCalibrationChanged(null) })
             else if (canCalibrate) AstroTextButton("Калибровать по Луне", { calibrating = true; calibrationError = false })
+        }
+    }
+    val controls: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier) {
+            if (calibrating || !photosExpanded) instructions(Modifier.fillMaxWidth().weight(1f, fill = false))
+            if (!calibrating) {
+                val trayModifier = if (photosExpanded) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier
+                FinderPhotoTray(photosExpanded, onPhotosExpanded, photos, target, onOpenPhoto, trayModifier)
+                val action = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                if (above) AstroPrimaryButton("К съёмке", onCamera, action, enabled = !busy)
+                else AstroSecondaryButton("Выбрать другой объект", onChooseTarget, action)
+            }
         }
     }
     Surface(Modifier.fillMaxSize()) {
@@ -222,18 +241,18 @@ private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boo
             AstroTopBar(target.label, onBack = onBack)
             Text("${place.name} · сейчас ${now.atZone(ZoneId.systemDefault()).format(finderClock)}",
                 Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyMedium)
-            if (!above) instructions(Modifier.fillMaxWidth())
+            if (!above) controls(Modifier.fillMaxWidth().weight(1f, fill = false))
             else BoxWithConstraints(Modifier.fillMaxSize()) {
-                val maxControlsHeight = maxHeight * .48f
+                val maxControlsHeight = maxHeight * .56f
                 if (maxWidth > maxHeight * 1.3f) {
                     Row(Modifier.fillMaxSize()) {
                         viewer(Modifier.weight(1.45f).fillMaxHeight())
-                        instructions(Modifier.weight(1f))
+                        controls(Modifier.weight(1f).fillMaxHeight())
                     }
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         viewer(Modifier.fillMaxWidth().weight(1f))
-                        instructions(Modifier.fillMaxWidth().heightIn(max = maxControlsHeight))
+                        controls(Modifier.fillMaxWidth().heightIn(max = maxControlsHeight))
                     }
                 }
             }

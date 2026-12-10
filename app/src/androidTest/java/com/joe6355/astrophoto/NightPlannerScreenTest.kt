@@ -111,14 +111,16 @@ class NightPlannerScreenTest {
         compose.onNode(hasText("Полярная звезда") and !hasClickAction()).assertIsDisplayed()
     }
 
-    @Test fun selectedPhotoJournalReturnsToTheSameGuidanceWithoutCameraPermission() {
+    @Test fun targetPhotoTrayKeepsGuidanceAndCaptureVisibleWithoutCameraPermission() {
         openWith(customPlannerPlace("89.9", "0", "UTC")!!)
         compose.onNodeWithTag("planner-target-PLEIADES").performScrollTo().performClick()
-        compose.onNodeWithText("Мои кадры").performScrollTo().performClick()
-        compose.onNode(hasText(PlannerTarget.PLEIADES.photoFigureLabel) and hasAnyAncestor(isDialog())).assertIsDisplayed()
-        compose.onNodeWithText("Название объекта или M38").assertDoesNotExist()
+        compose.onNodeWithTag("finder-photo-tray").performClick()
+        compose.onNodeWithTag("finder-photo-tray").assert(hasStateDescription("Развёрнуто"))
+        compose.onNodeWithTag("finder-reticle").assertIsDisplayed()
+        compose.onNodeWithText("К съёмке").assertIsDisplayed()
         compose.onNode(hasText("Назад") and hasAnyAncestor(isDialog())).performClick()
         compose.onNodeWithTag("finder-feed").assertIsDisplayed()
+        compose.onNodeWithTag("finder-photo-tray").assert(hasStateDescription("Свёрнуто"))
         compose.onNode(hasText("Плеяды") and hasAnyAncestor(isDialog()) and !hasClickAction()).assertIsDisplayed()
     }
 

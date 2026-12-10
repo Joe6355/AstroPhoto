@@ -37,7 +37,9 @@ internal data class PhotoFigureEntry(val photo: ImageSourceReference, val figure
     val catalogueMatches get() = targets + figures.mapNotNull { journalFiguresByName[it] }
 }
 
-private data class PhotoJournalMatch(val photo: ImageSourceReference, val sessionName: String? = null)
+internal data class PhotoJournalMatch(val photo: ImageSourceReference, val sessionName: String?, val fromSeries: Boolean = false) {
+    val key: String get() = photo.journalKey() ?: photo.displayName
+}
 
 private fun ImageSourceReference.journalKey() = relativePath?.let { it + displayName } ?: providerUri ?: legacyFilePath
 
@@ -100,6 +102,24 @@ internal object PhotoFigureJournal {
         }.getOrNull()
     }
 
+    suspend fun matches(context: Context, target: PlannerTarget, sessions: List<SessionSummary>,
+                        indexed: List<PhotoFigureEntry>? = null): List<PhotoJournalMatch> = withContext(Dispatchers.IO) {
+        val byFolder = sessions.associateBy { it.folderName }
+        val measured = (indexed ?: entries(context)).asSequence().filter { target in it.catalogueMatches }
+            .mapNotNull { resolve(context, it.photo) }.map { photo ->
+                val folder = photoFigureSessionFolder(photo)
+                PhotoJournalMatch(photo, byFolder[folder]?.sessionName ?: folder)
+            }.toList()
+        val repository = SessionFramesRepository(context)
+        val tagged = sessions.filter { it.lightFrames > 0 && it.skyTarget == target }.flatMap { session ->
+            repository.loadFrames(session).filter { it.category == SessionFrameCategory.LIGHTS_JPEG }.map { frame ->
+                val photo = imageSourceReference(frame.fileName, frame.displayPath, null, frame.contentUri, frame.filePath)
+                PhotoJournalMatch(photo, session.sessionName, fromSeries = true)
+            }
+        }
+        (measured + tagged).distinctBy { it.key }.sortedWith(compareBy({ it.photo.displayName }, { it.key }))
+    }
+
     fun resolve(context: Context, photo: ImageSourceReference): ImageSourceReference? {
         val uri = photo.providerUri?.let(Uri::parse)
         val documentPath = uri?.takeIf { it.authority == "com.android.externalstorage.documents" }?.let {
@@ -141,19 +161,7 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (
         val selection = selected ?: return@produceState
         val indexed = entries ?: return@produceState
         if (sessions == null) return@produceState
-        value = withContext(Dispatchers.IO) {
-            val measured = indexed.asSequence().filter { selection in it.catalogueMatches }
-                .mapNotNull { PhotoFigureJournal.resolve(context, it.photo) }
-                .map { PhotoJournalMatch(it) }.toList()
-            val repository = SessionFramesRepository(context)
-            val tagged = sessionsByTarget[selection].orEmpty().flatMap { session ->
-                repository.loadFrames(session).filter { it.category == SessionFrameCategory.LIGHTS_JPEG }.map { frame ->
-                    val source = imageSourceReference(frame.fileName, frame.displayPath, null, frame.contentUri, frame.filePath)
-                    PhotoJournalMatch(source, session.sessionName)
-                }
-            }
-            (measured + tagged).distinctBy { it.photo.journalKey() }.sortedBy { it.photo.displayName }
-        }
+        value = PhotoFigureJournal.matches(context, selection, sessions, indexed)
     }
     val available = remember(entries, sessionsByTarget) {
         entries.orEmpty().flatMap { it.catalogueMatches }.toSet() + sessionsByTarget.keys.filterNotNull()
@@ -186,14 +194,12 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (
                         TextButton(onClick = { chosen = target.name }, modifier = Modifier.fillMaxWidth()) {
                             Text(target.photoFigureLabel)
                         }
-                    } else items(matches.orEmpty(), key = { it.photo.journalKey() ?: it.photo.displayName }) { match ->
-                        val folder = photoFigureSessionFolder(match.photo)
-                        val session = match.sessionName ?: sessions?.firstOrNull { it.folderName == folder }?.sessionName
+                    } else items(matches.orEmpty(), key = { it.key }) { match ->
                         TextButton(onClick = { onOpen(match.photo, selected) }, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 Text(match.photo.displayName)
-                                Text(session ?: folder ?: "Вне сессии", style = MaterialTheme.typography.bodySmall)
-                                if (match.sessionName != null) Text("Цель съёмки", style = MaterialTheme.typography.bodySmall)
+                                Text(match.sessionName ?: "Вне сессии", style = MaterialTheme.typography.bodySmall)
+                                if (match.fromSeries) Text("Цель съёмки", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
