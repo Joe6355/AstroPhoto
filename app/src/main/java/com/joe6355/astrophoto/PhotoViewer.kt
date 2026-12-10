@@ -36,12 +36,24 @@ import kotlinx.coroutines.*
 import java.util.Locale
 import kotlin.math.pow
 
-internal class PhotoViewState {
+internal class PhotoViewState(exposureState: MutableFloatState = mutableFloatStateOf(0f)) {
     var zoom by mutableFloatStateOf(1f)
     var focus by mutableStateOf(Offset(0.5f, 0.5f))
-    var exposure by mutableFloatStateOf(0f)
+    var exposure by exposureState
     fun reset() { zoom = 1f; focus = Offset(0.5f, 0.5f) }
     fun apply(viewport: PhotoViewport) { zoom = viewport.zoom; focus = viewport.boundedFocus }
+}
+
+internal class PhotoLayers(val enabled: MutableState<Boolean>, val names: MutableState<Boolean>,
+                          val lines: MutableState<Boolean>, val objects: MutableState<Boolean>)
+
+@Composable
+internal fun rememberPhotoLayers(owner: Any, target: PlannerTarget?): PhotoLayers {
+    val enabled = rememberSaveable(owner, target) { mutableStateOf(target != null && target.body == null) }
+    val names = rememberSaveable(owner, target) { mutableStateOf(true) }
+    val lines = rememberSaveable(owner, target) { mutableStateOf(true) }
+    val objects = rememberSaveable(owner, target) { mutableStateOf(target?.isDeepSky == true) }
+    return remember(enabled, names, lines, objects) { PhotoLayers(enabled, names, lines, objects) }
 }
 
 @Composable
@@ -82,7 +94,8 @@ private sealed interface PhotoStarStatus {
 @OptIn(ExperimentalLayoutApi::class)
 internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modifier,
     state: PhotoViewState = remember(source) { PhotoViewState() }, showControls: Boolean = true,
-    gesturesEnabled: Boolean = true, annotateStars: Boolean = false, initialTarget: PlannerTarget? = null) {
+    gesturesEnabled: Boolean = true, annotateStars: Boolean = false, initialTarget: PlannerTarget? = null,
+    layers: PhotoLayers = rememberPhotoLayers(source, initialTarget), inPager: Boolean = false, activePage: Boolean = true) {
     val context = LocalContext.current
     var decoder by remember(source) { mutableStateOf<PhotoRegionSource?>(null) }
     var overview by remember(source) { mutableStateOf<PhotoTile?>(null) }
@@ -90,11 +103,11 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
     var error by remember(source) { mutableStateOf<String?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     val initialFigure = initialTarget?.takeIf { it.pattern != null }?.photoFigureLabel
-    var showStars by remember(source, initialTarget) { mutableStateOf(initialTarget != null && initialTarget.body == null) }
+    var showStars by layers.enabled
     var selectedFigure by remember(source, initialFigure) { mutableStateOf(initialFigure) }
-    var showStarNames by rememberSaveable(source) { mutableStateOf(true) }
-    var showFigureLines by rememberSaveable(source) { mutableStateOf(true) }
-    var showObjects by rememberSaveable(source, initialTarget) { mutableStateOf(initialTarget?.isDeepSky == true) }
+    var showStarNames by layers.names
+    var showFigureLines by layers.lines
+    var showObjects by layers.objects
     var starStatus by remember(source) { mutableStateOf<PhotoStarStatus?>(null) }
     val annotations = (starStatus as? PhotoStarStatus.Identified)?.solution?.takeIf { showStars }
     val hasFigures = !annotations?.figures.isNullOrEmpty()
@@ -131,9 +144,9 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
         catch (failure: OutOfMemoryError) { error = "Недостаточно памяти для детализации" }
         catch (failure: Exception) { error = "Не удалось прочитать этот участок изображения" }
     }
-    LaunchedEffect(decoder, annotateStars, showStars) {
+    LaunchedEffect(decoder, annotateStars, showStars, activePage) {
         val current = decoder ?: return@LaunchedEffect
-        if (!annotateStars || !showStars || starStatus != null) return@LaunchedEffect
+        if (!activePage || !annotateStars || !showStars || starStatus != null) return@LaunchedEffect
         starStatus = try {
             val recognized = recognizePhotoStars(context.assets, current)
             if (recognized == null) PhotoStarStatus.Unconfirmed else {
@@ -194,8 +207,9 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                         maxOf(3f, 1f / current.fitScale)))
                 })
             }
-            .pointerInput(state, source) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
+            .pointerInput(state, source, inPager) {
+                if (inPager) detectGalleryTransforms({ currentViewport }, state::apply)
+                else detectTransformGestures { centroid, pan, zoom, _ ->
                     state.apply(currentViewport.transform(centroid, pan, zoom))
                 }
             } else Modifier), contentAlignment = Alignment.Center) {

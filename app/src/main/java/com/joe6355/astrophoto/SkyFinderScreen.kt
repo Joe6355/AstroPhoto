@@ -111,9 +111,11 @@ internal fun SkyFinderDialog(guide: SkyGuide, now: Instant, cameraPermission: Bo
     val context = LocalContext.current.applicationContext
     var expanded by rememberSaveable { mutableStateOf(false) }
     var photoKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var openGallery by remember { mutableStateOf<List<PhotoJournalMatch>?>(null) }
     val revision by PhotoFigureJournal.revision.collectAsState()
     val sessions by produceState<List<SessionSummary>?>(null, expanded) {
-        if (expanded && value == null) value = SessionBrowserRepository(context).loadSessions()
+        if (expanded && value == null) value = try { SessionBrowserRepository(context).loadSessions() }
+            catch (_: SecurityException) { emptyList() }
     }
     val photos by produceState<List<PhotoJournalMatch>?>(null, sessions, revision, expanded) {
         val available = sessions ?: return@produceState
@@ -122,12 +124,22 @@ internal fun SkyFinderDialog(guide: SkyGuide, now: Instant, cameraPermission: Bo
     val back = { if (expanded) expanded = false else onBack() }
     Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         SkyFinderScreen(guide, now, cameraPermission, requestCamera, back, onCamera, onCalibrationChanged,
-            expanded, { expanded = it }, photos, { photoKey = it.key }, photoKey == null, onBack)
+            expanded, { expanded = it }, photos, { match ->
+                openGallery = photos
+                photoKey = match.key
+            }, photoKey == null, onBack)
     }
     photoKey?.let { key ->
-        val photo = photos?.firstOrNull { it.key == key }
-        if (photo != null) SavedPhotoFrame(photo.photo, initialTarget = guide.target) { photoKey = null }
-        else if (photos != null) LaunchedEffect(key) { photoKey = null }
+        val gallery = openGallery ?: photos
+        if (gallery != null) {
+            if (gallery.any { it.key == key }) {
+                LaunchedEffect(gallery) { openGallery = gallery }
+                SavedPhotoGallery(gallery, key, guide.target, onSelection = { photoKey = it }) {
+                    photoKey = null
+                    openGallery = null
+                }
+            } else LaunchedEffect(key) { photoKey = null; openGallery = null }
+        }
     }
 }
 
