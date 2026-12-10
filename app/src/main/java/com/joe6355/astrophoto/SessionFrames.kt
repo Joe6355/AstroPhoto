@@ -35,6 +35,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.rotate
+import androidx.compose.material3.Surface
+import com.joe6355.astrophoto.ui.AstroTopBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -859,28 +867,30 @@ private fun FrameViewerDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AstroColors.Background)
+                .background(MaterialTheme.colorScheme.surface)
                 .safeDrawingPadding()
-                .padding(16.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TextButton(onClick = onDismiss) {
-                    Text("Назад")
+            val title = frameDisplayTitle(frame.fileName)
+            var marksOpen by remember(frame) { mutableStateOf(false) }
+            AstroTopBar(title, onBack = onDismiss, iconBack = true) {
+                Box {
+                    AssistChip(onClick = { marksOpen = true }, enabled = markingEnabled,
+                        label = { Text(status.first) },
+                        leadingIcon = { Box(Modifier.size(8.dp).background(
+                            if (frame.markKey in marks.bad || frame.markKey in marks.autoBad) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape)) },
+                        trailingIcon = { Text("▾") })
+                    DropdownMenu(expanded = marksOpen, onDismissRequest = { marksOpen = false }) {
+                        DropdownMenuItem(text = { Text(if (frame.markKey in marks.bad) "Снять брак" else "Брак") },
+                            onClick = { marksOpen = false; onToggleBad() })
+                        DropdownMenuItem(text = { Text(if (frame.markKey in marks.favorite) "Снять избранное" else "Избранное") },
+                            onClick = { marksOpen = false; onToggleFavorite() })
+                    }
                 }
-                Text(
-                    text = status.first,
-                    color = status.second,
-                    modifier = Modifier.padding(top = 14.dp)
-                )
             }
-            Text(
-                text = frame.fileName,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            if (title != frame.fileName) Text(frame.fileName, Modifier.padding(horizontal = 18.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             markSaveError?.let {
                 Text(it, color = AstroColors.Error, style = MaterialTheme.typography.bodySmall)
             }
@@ -895,57 +905,26 @@ private fun FrameViewerDialog(
                     .padding(vertical = 12.dp)
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onToggleBad,
-                    enabled = markingEnabled,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (frame.markKey in marks.bad) "Снять брак" else "Брак")
-                }
-                Button(
-                    onClick = onToggleFavorite,
-                    enabled = markingEnabled,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        if (frame.markKey in marks.favorite) {
-                            "Снять избранное"
-                        } else {
-                            "Избранное"
-                        }
-                    )
-                }
-            }
-            if (frame.category == SessionFrameCategory.LIGHTS_JPEG ||
-                frame.category == SessionFrameCategory.CROPPED_JPEG
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(onClick = onCrop, modifier = Modifier.weight(1f)) {
-                        Text(if (cropEntry == null) "Обрезать" else "Обрезать заново")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    IconButton(onClick = onPrevious, enabled = hasPrevious) {
+                        Icon(painterResource(R.drawable.ic_photo_back), "Предыдущий кадр")
                     }
-                    if (cropEntry != null) {
-                        Button(onClick = onDeleteCrop, modifier = Modifier.weight(1f)) {
-                            Text("Удалить обрезку")
+                    if (frame.category == SessionFrameCategory.LIGHTS_JPEG || frame.category == SessionFrameCategory.CROPPED_JPEG) {
+                        var cropMenu by remember(frame) { mutableStateOf(false) }
+                        Box {
+                            TextButton(onClick = { if (cropEntry == null) onCrop() else cropMenu = true }) { Text("Обрезать") }
+                            DropdownMenu(cropMenu, { cropMenu = false }) {
+                                DropdownMenuItem(text = { Text("Обрезать заново") }, onClick = { cropMenu = false; onCrop() })
+                                DropdownMenuItem(text = { Text("Удалить обрезку") }, onClick = { cropMenu = false; onDeleteCrop() })
+                            }
                         }
                     }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TextButton(onClick = onPrevious, enabled = hasPrevious) {
-                    Text("← Предыдущий")
-                }
-                TextButton(onClick = onNext, enabled = hasNext) {
-                    Text("Следующий →")
+                    IconButton(onClick = onNext, enabled = hasNext) {
+                        Icon(painterResource(R.drawable.ic_photo_back), "Следующий кадр", Modifier.rotate(180f))
+                    }
                 }
             }
         }

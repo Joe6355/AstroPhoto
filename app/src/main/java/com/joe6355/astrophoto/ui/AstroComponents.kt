@@ -34,6 +34,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import com.joe6355.astrophoto.R
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -98,6 +102,7 @@ fun AstroTopBar(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    iconBack: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val titleBelowActions = LocalDensity.current.fontScale >= 1.5f
@@ -114,7 +119,9 @@ fun AstroTopBar(
             horizontalArrangement = Arrangement.spacedBy(AstroSpacing.Sm)
         ) {
             if (onBack != null) {
-                AstroTextButton(text = "Назад", onClick = onBack)
+                if (iconBack) FilledTonalIconButton(onClick = onBack) {
+                    Icon(painterResource(R.drawable.ic_photo_back), contentDescription = "Назад")
+                } else AstroTextButton(text = "Назад", onClick = onBack)
             }
             if (titleBelowActions) {
                 Spacer(Modifier.weight(1f))

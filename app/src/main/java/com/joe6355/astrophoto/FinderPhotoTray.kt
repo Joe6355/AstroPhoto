@@ -39,8 +39,9 @@ import java.io.File
 private val seriesFrame = Regex("""AstroSeries_\d{8}_\d{6}_(\d+)\.jpe?g""", RegexOption.IGNORE_CASE)
 private val sessionPrefix = Regex("""^Session_\d{8}_\d{6}_""")
 
-internal val PhotoJournalMatch.frameTitle: String get() = seriesFrame.matchEntire(photo.displayName)
-    ?.let { "Кадр " + it.groupValues[1] } ?: photo.displayName
+internal fun frameDisplayTitle(fileName: String) = seriesFrame.matchEntire(fileName)
+    ?.let { "Кадр " + it.groupValues[1] } ?: fileName
+internal val PhotoJournalMatch.frameTitle: String get() = frameDisplayTitle(photo.displayName)
 internal val PhotoJournalMatch.sessionTitle: String get() = sessionName?.let {
     if (sessionPrefix.containsMatchIn(it)) it.replaceFirst(sessionPrefix, "").replace('_', ' ') else it
 }?.takeIf { it.isNotBlank() } ?: "Вне сессии"

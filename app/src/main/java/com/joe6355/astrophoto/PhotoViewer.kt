@@ -5,6 +5,8 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -62,7 +64,7 @@ internal fun PhotoViewControls(state: PhotoViewState, modifier: Modifier = Modif
     onNativeSize: (() -> Unit)? = null, compact: Boolean = false,
     starControl: (@Composable () -> Unit)? = null) {
     Column(modifier) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = state::reset, modifier = Modifier.align(Alignment.CenterVertically)) { Text("Вписать") }
             if (onNativeSize != null) TextButton(onClick = onNativeSize,
                 modifier = Modifier.align(Alignment.CenterVertically)) { Text("1:1") }
@@ -265,23 +267,38 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
                 PhotoStarStatus.Unconfirmed -> "Не удалось подтвердить звёзды на снимке"
                 PhotoStarStatus.Unavailable -> "Не удалось проанализировать фото"
                 is PhotoStarStatus.Identified -> "Распознано звёзд: ${status.solution.matchedStars}"
-            }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("photo-stars-status")
+            }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp).testTag("photo-stars-status")
                 .semantics { liveRegion = LiveRegionMode.Polite })
-            if (hasFigures || hasObjects) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (hasFigures || annotations.labels.isNotEmpty()) FilterChip(
-                        selected = showStarNames, onClick = { showStarNames = !showStarNames },
-                        label = { Text("Имена звёзд") }, modifier = Modifier.testTag("photo-star-names"))
-                    if (hasFigures) FilterChip(selected = showFigureLines, onClick = { showFigureLines = !showFigureLines },
-                        label = { Text("Линии созвездий") }, modifier = Modifier.testTag("photo-figure-lines"))
-                    if (hasObjects) FilterChip(selected = showObjects, onClick = { showObjects = !showObjects },
-                        label = { Text("Объекты дальнего космоса") }, modifier = Modifier.testTag("photo-sky-objects"))
-                }
-            }
             if (annotateStars) key(source) {
-                PhotoAnnotationActions(source, annotations?.takeIf { it.labels.isNotEmpty() || hasFigures || (showObjects && hasObjects) },
-                    showStarNames, showFigureLines, showObjects)
+                var layersOpen by rememberSaveable { mutableStateOf(false) }
+                val hasNames = !annotations?.labels.isNullOrEmpty()
+                FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (hasNames || hasFigures || hasObjects) {
+                        OutlinedButton(onClick = { layersOpen = true }) { Text("Слои") }
+                    }
+                    PhotoAnnotationActions(source, annotations?.takeIf { hasNames || hasFigures || (showObjects && hasObjects) },
+                        showStarNames, showFigureLines, showObjects)
+                }
+                if (layersOpen) AlertDialog(onDismissRequest = { layersOpen = false },
+                    title = { Text("Слои на фото") }, text = {
+                        Column {
+                            if (hasNames) PhotoLayerSwitch("Имена звёзд", "photo-star-names", showStarNames) { showStarNames = it }
+                            if (hasFigures) PhotoLayerSwitch("Линии созвездий", "photo-figure-lines", showFigureLines) { showFigureLines = it }
+                            if (hasObjects) PhotoLayerSwitch("Объекты дальнего космоса", "photo-sky-objects", showObjects) { showObjects = it }
+                        }
+                    }, confirmButton = { TextButton(onClick = { layersOpen = false }) { Text("Готово") } })
             }
         }
+    }
+}
+
+@Composable
+private fun PhotoLayerSwitch(label: String, tag: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(tag)
+        .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
