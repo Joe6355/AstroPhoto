@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -138,10 +140,20 @@ class PhotoAnnotationWorkflowDeviceTest {
                 AstroPhotoTheme { PhotoFigureJournalDialog(emptyList(), { photo, selected -> opened = photo to selected }) {} }
             }
             compose.onNodeWithTag("photo-journal-search").performTextInput("М 38")
+            compose.onNodeWithText("Все типы").performClick()
+            compose.onNodeWithText("Галактики").performClick()
+            compose.onNodeWithText("По этим фильтрам ничего не найдено").assertIsDisplayed()
+            compose.onNodeWithText("Галактики").performClick()
+            compose.onNodeWithText("Скопления").performClick()
+            compose.onNodeWithText("С кадрами").performClick()
             compose.onNodeWithText(target.label).performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText(source.displayName).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(source.displayName).performClick()
             compose.runOnIdle { assertEquals(source to target, opened) }
+            compose.onNodeWithContentDescription("Назад").performClick()
+            compose.onNodeWithText("Скопления").assertIsDisplayed()
+            compose.onNodeWithText("С кадрами").assertIsSelected()
+            compose.onNodeWithText(target.label).assertIsDisplayed()
         } finally {
             PhotoFigureJournal.record(context, source, emptySet())
             fixture.delete()

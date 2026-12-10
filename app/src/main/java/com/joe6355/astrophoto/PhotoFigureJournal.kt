@@ -18,7 +18,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.joe6355.astrophoto.ui.theme.AstroColors
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalFocusManager
+import com.joe6355.astrophoto.ui.AstroTopBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -144,6 +149,26 @@ internal object PhotoFigureJournal {
     }
 }
 
+private enum class JournalCategory(val plural: String, val singular: String, val symbol: String) {
+    FIGURES("Созвездия и астеризмы", "Созвездие или астеризм", "✧"),
+    STARS("Звёзды", "Звезда", "✦"),
+    GALAXIES("Галактики", "Галактика", "◎"),
+    CLUSTERS("Скопления", "Скопление", "⁙"),
+    NEBULAE("Туманности", "Туманность", "☁︎"),
+    SOLAR_SYSTEM("Солнечная система", "Солнечная система", "☾")
+}
+
+private val PlannerTarget.journalCategory: JournalCategory get() = when (deepSkyKind) {
+    DeepSkyKind.GALAXY -> JournalCategory.GALAXIES
+    DeepSkyKind.CLUSTER -> JournalCategory.CLUSTERS
+    DeepSkyKind.NEBULA -> JournalCategory.NEBULAE
+    null -> when {
+        pattern != null -> JournalCategory.FIGURES
+        body != null -> JournalCategory.SOLAR_SYSTEM
+        else -> JournalCategory.STARS
+    }
+}
+
 @Composable
 internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (ImageSourceReference, PlannerTarget) -> Unit,
     initialTarget: PlannerTarget? = null, onDismiss: () -> Unit) {
@@ -151,6 +176,11 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (
     val revision by PhotoFigureJournal.revision.collectAsState()
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf<JournalCategory?>(null) }
+    var onlyAvailable by rememberSaveable { mutableStateOf(false) }
+    var pickingType by remember { mutableStateOf(false) }
+    val catalogScroll = rememberLazyListState()
+    LaunchedEffect(query, category, onlyAvailable) { catalogScroll.scrollToItem(0) }
     val selected = initialTarget ?: chosen?.let(journalTargetsById::get)
     val entries by produceState<List<PhotoFigureEntry>?>(null, revision) {
         value = withContext(Dispatchers.IO) { PhotoFigureJournal.entries(context) }
@@ -166,40 +196,83 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (
     val available = remember(entries, sessionsByTarget) {
         entries.orEmpty().flatMap { it.catalogueMatches }.toSet() + sessionsByTarget.keys.filterNotNull()
     }
-    val targets = remember(query, available) {
+    val targets = remember(query, available, category, onlyAvailable) {
         val trimmed = query.trim().lowercase(Locale.ROOT)
         val filter = if (trimmed.matches(messierSearch)) trimmed.filterNot(Char::isWhitespace).replace('м', 'm') else trimmed
-        PlannerTarget.entries.filter { it.label.contains(filter, ignoreCase = true) ||
-            it.photoFigureLabel.contains(filter, ignoreCase = true) }.sortedWith(
+        PlannerTarget.entries.filter { target ->
+            (category == null || target.journalCategory == category) && (!onlyAvailable || target in available) &&
+                (target.label.contains(filter, ignoreCase = true) || target.photoFigureLabel.contains(filter, ignoreCase = true))
+        }.sortedWith(
             compareByDescending<PlannerTarget> { it.name.equals(filter, ignoreCase = true) }
                 .thenByDescending { it in available }.thenBy { it.photoFigureLabel }
         )
     }
     val dismiss = { if (initialTarget != null || chosen == null) onDismiss() else chosen = null }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(AstroColors.Background).safeDrawingPadding().padding(16.dp)) {
-            TextButton(onClick = dismiss) { Text("Назад") }
-            Text(selected?.photoFigureLabel ?: "Объекты на фото", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(12.dp))
-            if (selected == null) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("photo-journal-search"),
-                singleLine = true, label = { Text("Название объекта или M38") })
-            when {
-                entries == null || selected != null && matches == null -> CircularProgressIndicator()
-                selected == null && targets.isEmpty() -> Text("Объект не найден")
-                selected != null && matches.orEmpty().isEmpty() -> Text(if (selected.body == null)
-                    "Кадров пока нет. Откройте JPEG и нажмите «Звёзды»." else
-                    "Кадров пока нет. Здесь появятся кадры серий, снятых с этой целью на карте неба.")
-                else -> LazyColumn {
-                    if (selected == null) items(targets, key = { it.name }) { target ->
-                        TextButton(onClick = { chosen = target.name }, modifier = Modifier.fillMaxWidth()) {
-                            Text(target.photoFigureLabel)
+        val focus = LocalFocusManager.current
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding().imePadding()) {
+            AstroTopBar(selected?.photoFigureLabel ?: "Объекты на фото", onBack = dismiss, iconBack = true)
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                if (selected == null) {
+                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("photo-journal-search"),
+                        singleLine = true, shape = MaterialTheme.shapes.large, label = { Text("Название объекта или M38") },
+                        trailingIcon = if (query.isBlank()) null else ({ TextButton(onClick = { query = "" }) { Text("Очистить") } }))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box {
+                            AssistChip(onClick = { focus.clearFocus(); pickingType = true },
+                                label = { Text(category?.plural ?: "Все типы") }, trailingIcon = { Text("▾") })
+                            DropdownMenu(pickingType, { pickingType = false }) {
+                                DropdownMenuItem(text = { Text("Все типы") }, onClick = { category = null; pickingType = false })
+                                JournalCategory.entries.forEach { type ->
+                                    DropdownMenuItem(text = { Text(type.plural) }, onClick = { category = type; pickingType = false })
+                                }
+                            }
                         }
-                    } else items(matches.orEmpty(), key = { it.key }) { match ->
-                        TextButton(onClick = { onOpen(match.photo, selected) }, modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Text(match.photo.displayName)
-                                Text(match.sessionName ?: "Вне сессии", style = MaterialTheme.typography.bodySmall)
-                                if (match.fromSeries) Text("Цель съёмки", style = MaterialTheme.typography.bodySmall)
+                        FilterChip(onlyAvailable, { focus.clearFocus(); onlyAvailable = !onlyAvailable },
+                            label = { Text("С кадрами") })
+                    }
+                }
+                when {
+                    entries == null || sessions == null || selected != null && matches == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    selected == null && targets.isEmpty() -> {
+                        Text("По этим фильтрам ничего не найдено", Modifier.padding(top = 24.dp))
+                        TextButton(onClick = { query = ""; category = null; onlyAvailable = false }) { Text("Сбросить фильтры") }
+                    }
+                    selected != null && matches.orEmpty().isEmpty() -> Text(if (selected.body == null)
+                        "Кадров пока нет. Откройте JPEG и нажмите «Звёзды»." else
+                        "Кадров пока нет. Здесь появятся кадры серий, снятых с этой целью на карте неба.")
+                    selected == null -> LazyColumn(state = catalogScroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(targets, key = { it.name }) { target ->
+                            val type = target.journalCategory
+                            Surface(onClick = { focus.clearFocus(); chosen = target.name }, shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainer) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                                        Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                            Text(type.symbol, style = MaterialTheme.typography.titleLarge)
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(target.photoFigureLabel, style = MaterialTheme.typography.titleMedium)
+                                        Text(if (target in available) type.singular + " · Есть кадры" else type.singular,
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(matches.orEmpty(), key = { it.key }) { match ->
+                            Surface(onClick = { onOpen(match.photo, selected) }, shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainer) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                                    Text(match.photo.displayName, style = MaterialTheme.typography.titleSmall)
+                                    Text(match.sessionName ?: "Вне сессии", style = MaterialTheme.typography.bodySmall)
+                                    if (match.fromSeries) Text("Цель съёмки", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }

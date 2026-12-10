@@ -53,7 +53,7 @@ internal enum class PlannerTiming(val title: String, val description: String) {
 internal enum class DeepSkyKind { GALAXY, CLUSTER, NEBULA }
 
 internal enum class PlannerTarget(val label: String, private val direction: Spherical?, val body: Body? = null,
-                                  val pattern: SkyPattern? = null, private val deepSkyKind: DeepSkyKind? = null) {
+                                  val pattern: SkyPattern? = null, val deepSkyKind: DeepSkyKind? = null) {
     MOON("Луна", Body.Moon),
     PLEIADES("Плеяды", 3 + 46 / 60.0 + 24.2 / 3600.0, 24 + 6 / 60.0 + 50 / 3600.0, DeepSkyKind.CLUSTER),
     ORION("Туманность Ориона", 5 + 35 / 60.0 + 16.8 / 3600.0, -(5 + 23 / 60.0 + 15 / 3600.0), DeepSkyKind.NEBULA),
