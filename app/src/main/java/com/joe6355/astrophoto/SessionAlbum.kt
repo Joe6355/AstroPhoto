@@ -38,7 +38,10 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 internal enum class AlbumPanel {
@@ -124,24 +127,55 @@ internal fun AlbumHeader(
     }
 }
 
-// Lift only dark previews. The source and the full-size viewer keep their original exposure.
-private fun previewGain(bitmap: Bitmap): Float {
-    if (bitmap.config == Bitmap.Config.HARDWARE) return 1f
+private val albumDecoders = Semaphore(3)
+
+// For near-black skies, lift luminance above the JPEG noise floor without amplifying chroma blocks.
+// The original files, full-size viewer and processing pipeline keep the original exposure.
+internal fun albumPreviewMatrix(skyLevel: Int): FloatArray? {
+    if (skyLevel >= 60) return null
+    val gain = (60f / skyLevel.coerceAtLeast(1)).coerceAtMost(14f)
+    val chroma = ((skyLevel - 6) / 18f).coerceIn(0f, 1f)
+    val neutral = gain * (1f - chroma)
+    val color = gain * chroma
+    val offset = -2f * neutral
+    val r = .30f * neutral
+    val g = .59f * neutral
+    val b = .11f * neutral
+    return floatArrayOf(
+        r + color, g, b, 0f, offset,
+        r, g + color, b, 0f, offset,
+        r, g, b + color, 0f, offset,
+        0f, 0f, 0f, 1f, 0f
+    )
+}
+
+private fun previewSkyLevel(bitmap: Bitmap): Int {
     val sample = IntArray(16 * 16) { i ->
         pixelLuminance(bitmap.getPixel(i % 16 * bitmap.width / 16, i / 16 * bitmap.height / 16))
     }
     sample.sort()
-    return (78f / sample[240].coerceAtLeast(1)).coerceIn(1f, 18f)
+    return sample[240]
 }
 
 @Composable
 private fun AlbumImage(frame: SessionFrame, size: Int, modifier: Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val repository = remember(context) { SessionFramesRepository(context) }
-    val preview by produceState<Pair<Bitmap, Float>?>(null, frame, size) {
+    val repository = remember(context) { CroppedFramesRepository(context) }
+    val preview by produceState<Pair<Bitmap, Int>?>(null, frame, size) {
         value = null
-        repository.loadPreview(frame, size)?.let { image ->
-            value = image to withContext(Dispatchers.Default) { previewGain(image) }
+        // MediaStore thumbnails can be smaller and much more compressed than the album cover.
+        value = try {
+            albumDecoders.withPermit {
+                repository.loadEditorPreview(frame, size)?.let { image ->
+                    image to withContext(Dispatchers.Default) { previewSkyLevel(image) }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
         }
     }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
@@ -149,11 +183,17 @@ private fun AlbumImage(frame: SessionFrame, size: Int, modifier: Modifier) {
         if (loaded == null) {
             Icon(painterResource(R.drawable.ic_session_placeholder), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            val (bitmap, gain) = loaded
-            val filter = remember(gain) {
-                if (gain == 1f) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(gain, gain, gain, 1f) })
+            val (bitmap, level) = loaded
+            val filter = remember(level) {
+                albumPreviewMatrix(level)?.let { ColorFilter.colorMatrix(ColorMatrix(it)) }
             }
             Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = filter)
+            if (level < 24) {
+                val colors = MaterialTheme.colorScheme
+                Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(
+                    colors.primary.copy(alpha = .14f), colors.surfaceVariant.copy(alpha = .5f)
+                ))))
+            }
         }
     }
 }
@@ -167,6 +207,10 @@ private fun AlbumThumbnail(frame: SessionFrame, index: Int, modifier: Modifier, 
         if (remaining > 0) {
             Box(Modifier.matchParentSize().background(Color.Black.copy(.56f)))
             Text("+$remaining", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        } else {
+            Text((index + 1).toString(), Modifier.align(Alignment.BottomStart).padding(5.dp)
+                .background(Color.Black.copy(.48f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp),
+                color = Color.White, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

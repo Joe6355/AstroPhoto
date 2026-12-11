@@ -1,6 +1,8 @@
 package com.joe6355.astrophoto
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SessionAlbumTest {
@@ -22,5 +24,16 @@ class SessionAlbumTest {
     @Test fun frameCounterUsesRussianEndings() {
         assertEquals(listOf("0 кадров", "1 кадр", "2 кадра", "10 кадров", "11 кадров", "14 кадров",
             "21 кадр", "24 кадра", "111 кадров"), listOf(0, 1, 2, 10, 11, 14, 21, 24, 111).map(::albumFrameCount))
+    }
+
+    @Test fun nearBlackJpegNoiseStaysDarkWhileStarsBecomeVisible() {
+        val filter = checkNotNull(albumPreviewMatrix(1))
+        fun channel(row: Int, r: Int, g: Int, b: Int) = (filter[row] * r + filter[row + 1] * g +
+            filter[row + 2] * b + filter[row + 4]).coerceIn(0f, 255f)
+        for (row in listOf(0, 5, 10)) {
+            assertEquals(0f, channel(row, 4, 0, 6), .01f)
+            assertTrue(channel(row, 16, 16, 16) > 150f)
+        }
+        assertNull(albumPreviewMatrix(90))
     }
 }
