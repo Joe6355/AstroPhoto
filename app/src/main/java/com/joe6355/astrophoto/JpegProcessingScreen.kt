@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.joe6355.astrophoto.ui.AstroExpandableSection
 import com.joe6355.astrophoto.ui.AstroProgressPanel
-import com.joe6355.astrophoto.ui.AstroSegmentedControl
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroTestTags
 import com.joe6355.astrophoto.ui.theme.AstroColors
 import com.joe6355.astrophoto.processing.jpeg.v2.completion.AutomaticProfileCompletionCoordinator
@@ -85,14 +85,13 @@ fun ProcessingModeSelector(
     enabled: Boolean,
     modifier: Modifier = Modifier
 ) {
-    AstroSegmentedControl(
-        options = ProcessingUiMode.entries,
-        selected = selected,
-        label = { it.title },
-        onSelected = onSelected,
+    val manual = selected == ProcessingUiMode.MANUAL
+    AlbumAction(
+        icon = if (manual) R.drawable.ic_photo_back else R.drawable.ic_album_sliders,
+        title = if (manual) "К автообработке" else ProcessingUiMode.MANUAL.title,
         enabled = enabled,
         modifier = modifier.testTag(AstroTestTags.ProcessingModeTabs)
-    )
+    ) { onSelected(if (manual) ProcessingUiMode.READY else ProcessingUiMode.MANUAL) }
 }
 
 @Composable
@@ -154,6 +153,12 @@ private data class PendingProfileContinuation(
 )
 
 @Composable
+internal fun rememberStacker(folder: String): JpegStacker {
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    return remember(context, folder) { JpegStacker(context) }
+}
+
+@Composable
 fun JpegStackingBlock(
     session: SessionSummary,
     refreshKey: Int,
@@ -162,7 +167,9 @@ fun JpegStackingBlock(
     onOpenHelp: (HelpTopic) -> Unit = {},
     onOpenResults: () -> Unit = {},
     operationsEnabled: Boolean = true,
-    onOperationStateChanged: (Boolean) -> Unit = {}
+    onOperationStateChanged: (Boolean) -> Unit = {},
+    stacker: JpegStacker = rememberStacker(session.folderName),
+    panel: @Composable (@Composable () -> Unit) -> Unit = { it() }
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val framesRepository = remember {
@@ -170,7 +177,6 @@ fun JpegStackingBlock(
     }
     val cropsRepository = remember { CroppedFramesRepository(context.applicationContext) }
     val marksStore = remember { FrameMarksStore(context.applicationContext) }
-    val stacker = remember { JpegStacker(context.applicationContext) }
     val coroutineScope = rememberCoroutineScope()
     val processingStates by SessionProcessingCoordinator.states.collectAsState()
     val sessionProcessingState = processingStates[session.folderName]
@@ -218,9 +224,6 @@ fun JpegStackingBlock(
     }
     var profileResults by remember(session.folderName) {
         mutableStateOf<List<JpegStackResult>>(emptyList())
-    }
-    var manualProcessingExpanded by remember(session.folderName) {
-        mutableStateOf(true)
     }
     var processingUiMode by remember(session.folderName) {
         mutableStateOf(ProcessingUiMode.READY)
@@ -574,24 +577,11 @@ fun JpegStackingBlock(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Одна серия. Один снимок.",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                TextButton(onClick = { helpTopic = HelpTopic.STACKING }) {
-                    Text("?")
-                }
-            }
+    panel {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             if (cropRecords.isNotEmpty()) {
                 Text("Источник", fontWeight = FontWeight.SemiBold)
                 Row(
@@ -618,12 +608,9 @@ fun JpegStackingBlock(
             }
             sourceError?.let { Text(it, color = AstroColors.Error) }
 
-            ProcessingModeSelector(
-                selected = processingUiMode,
-                onSelected = { processingUiMode = it },
-                enabled = !stacking,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (!stacking && processingUiMode == ProcessingUiMode.MANUAL) {
+                ProcessingModeSelector(processingUiMode, { processingUiMode = it }, enabled = true)
+            }
 
             if (stacking) {
                 AstroProgressPanel(
@@ -649,59 +636,20 @@ fun JpegStackingBlock(
                         .testTag(AstroTestTags.ProcessingReadyModes),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                Text(
-                    text = "Обработка JPEG",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                USER_VISIBLE_PROCESSING_PROFILES
-                    .forEach { profile ->
-                    val unavailableReason = processingProfileUnavailableReason(
-                        profile = profile,
-                        availableFrames = selectedFrames.size,
-                        sourceError = sourceError,
-                        loading = loading,
-                        running = stacking,
-                        operationsEnabled = operationsEnabled
-                    )
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
+                    USER_VISIBLE_PROCESSING_PROFILES.forEach { profile ->
+                        val unavailableReason = processingProfileUnavailableReason(
+                            profile, selectedFrames.size, sourceError, loading, stacking, operationsEnabled
                         )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(profile.title, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                profile.description,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            ProcessingProfileAvailability(
-                                unavailableReason = unavailableReason,
-                                availableFrames = selectedFrames.size
-                            )
-                            AstroExpandableSection(title = "Подробнее") {
-                                Text(
-                                    "Минимум кадров: ${profile.minimumFrames}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Text(
-                                    "Источник: ${stackingSource.metadataValue}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            Button(
-                                onClick = { startProfile(profile) },
-                                enabled = unavailableReason == null,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Запустить ${profile.title}")
-                            }
+                        Text("Выровняем звёзды и объединим кадры в один снимок. Исходники сохранятся.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProcessingProfileAvailability(unavailableReason, selectedFrames.size, Modifier.weight(1f))
+                            TextButton(onClick = { helpTopic = HelpTopic.STACKING }) { Text("Подробнее") }
                         }
+                        ProcessingModeSelector(processingUiMode, { processingUiMode = it }, enabled = true)
+                        AstroPrimaryButton("Создать снимок", onClick = { startProfile(profile) },
+                            enabled = unavailableReason == null, modifier = Modifier.fillMaxWidth())
                     }
-                }
                 }
             }
             if (profileResults.isNotEmpty()) {
@@ -751,45 +699,9 @@ fun JpegStackingBlock(
             }
 
             if (!stacking && processingUiMode == ProcessingUiMode.MANUAL) {
-            Card(
-                modifier = Modifier.testTag(AstroTestTags.ProcessingManual),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Ручная обработка",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Среднее, среднее с тёмным кадром, медиана, сигма-клиппинг и детальные настройки.",
-                                color = AstroColors.TextSecondary,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        TextButton(
-                            onClick = {
-                                manualProcessingExpanded = !manualProcessingExpanded
-                            },
-                            enabled = !stacking
-                        ) {
-                            Text(if (manualProcessingExpanded) "Скрыть" else "Открыть")
-                        }
-                    }
-                    if (manualProcessingExpanded) {
             Text(
-                text = "Метод stacking",
+                text = "Метод сложения",
+                modifier = Modifier.testTag(AstroTestTags.ProcessingManual),
                 style = MaterialTheme.typography.titleMedium
             )
             Row(
@@ -1099,9 +1011,6 @@ fun JpegStackingBlock(
                     }
                 )
             }
-                    }
-                }
-            }
             }
 
             if (loading) {
@@ -1168,6 +1077,7 @@ fun JpegStackingBlock(
                     )
                 }
             }
+        }
     }
 
     if (showSigmaConfirmation) {

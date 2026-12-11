@@ -1,12 +1,7 @@
 package com.joe6355.astrophoto
 
 import android.content.Context
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,9 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.window.DialogProperties
-import com.joe6355.astrophoto.ui.AstroSpacing
-import com.joe6355.astrophoto.ui.AstroTextButton
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
+import com.joe6355.astrophoto.ui.AstroSecondaryButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -87,6 +81,7 @@ private suspend fun indexSessionPhoto(context: Context, frame: SessionFrame, rec
 }
 
 private enum class ScanStatus(val title: String) {
+    READY("Распознать объекты"),
     RUNNING("Распознаём объекты"),
     STOPPING("Останавливаем распознавание"),
     COMPLETE("Распознавание завершено"),
@@ -98,10 +93,10 @@ private enum class ScanStatus(val title: String) {
 internal fun SessionPhotoScanDialog(session: SessionSummary, onDismiss: () -> Unit) {
     val context = LocalContext.current.applicationContext
     var job by remember(session.folderName) { mutableStateOf<Job?>(null) }
-    var status by remember(session.folderName) { mutableStateOf(ScanStatus.RUNNING) }
+    var status by remember(session.folderName) { mutableStateOf(ScanStatus.READY) }
     val scanProgress = remember(session.folderName) { MutableStateFlow<SessionPhotoScanProgress?>(null) }
     val progress by scanProgress.collectAsState()
-    LaunchedEffect(session.folderName) {
+    if (status == ScanStatus.RUNNING || status == ScanStatus.STOPPING) LaunchedEffect(session.folderName) {
         job = currentCoroutineContext().job
         try {
             scanSessionPhotos(context, session) { scanProgress.value = it }
@@ -127,40 +122,36 @@ internal fun SessionPhotoScanDialog(session: SessionSummary, onDismiss: () -> Un
     }
 
     val running = status == ScanStatus.RUNNING || status == ScanStatus.STOPPING
-    AlertDialog(
-        onDismissRequest = { if (running) stop() else onDismiss() },
-        properties = DialogProperties(dismissOnClickOutside = !running),
-        title = { Text(status.title) },
-        text = {
-            val scan = progress
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AstroSpacing.Sm)) {
-                Text(session.sessionName, style = MaterialTheme.typography.titleSmall)
-                when {
-                    scan == null && running -> Text("Читаем кадры сессии")
-                    scan?.total == 0 -> Text("В сессии нет основных JPEG")
-                    scan != null -> Text("Проверено ${scan.checked} из ${scan.total}",
-                        modifier = Modifier.testTag("session-photo-scan-progress"))
-                }
-                if (running) {
-                    if (scan == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else if (scan.total > 0) LinearProgressIndicator(
-                        progress = { scan.checked.toFloat() / scan.total }, modifier = Modifier.fillMaxWidth())
-                }
-                if (scan != null && scan.total > 0) {
-                    Text("Кадров с новыми объектами · ${scan.indexed}")
-                    if (scan.alreadyIndexed > 0) Text("Уже в журнале · ${scan.alreadyIndexed}")
-                    if (scan.noObjects > 0) Text("Без подтверждённых объектов · ${scan.noObjects}")
-                    if (scan.unavailable > 0) Text("Недоступные кадры · ${scan.unavailable}")
-                    if (!running && scan.indexed + scan.alreadyIndexed > 0) {
-                        Text("Результаты в «Съёмки → По объекту»", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (running) AstroTextButton("Остановить", ::stop, enabled = status == ScanStatus.RUNNING && job != null)
-            else AstroTextButton("Готово", onDismiss)
+    SessionAlbumSheet(status.title, onDismiss, dismissible = !running) {
+        if (status == ScanStatus.READY) {
+            Text("Проверим основные кадры на телефоне без интернета. Снимки, уже добавленные в журнал, пропустим.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AstroPrimaryButton("Начать", { status = ScanStatus.RUNNING }, Modifier.fillMaxWidth())
+            return@SessionAlbumSheet
         }
-    )
+        val scan = progress
+        when {
+            scan == null && running -> Text("Читаем кадры сессии")
+            scan?.total == 0 -> Text("В сессии нет основных JPEG")
+            scan != null -> Text("Проверено ${scan.checked} из ${scan.total}",
+                modifier = Modifier.testTag("session-photo-scan-progress"))
+        }
+        if (running) {
+            if (scan == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (scan.total > 0) LinearProgressIndicator(
+                progress = { scan.checked.toFloat() / scan.total }, modifier = Modifier.fillMaxWidth())
+        }
+        if (scan != null && scan.total > 0) {
+            Text("Кадров с новыми объектами · ${scan.indexed}")
+            if (scan.alreadyIndexed > 0) Text("Уже в журнале · ${scan.alreadyIndexed}")
+            if (scan.noObjects > 0) Text("Без подтверждённых объектов · ${scan.noObjects}")
+            if (scan.unavailable > 0) Text("Недоступные кадры · ${scan.unavailable}")
+            if (!running && scan.indexed + scan.alreadyIndexed > 0) {
+                Text("Результаты в «Съёмки → По объекту»", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (running) AstroSecondaryButton("Остановить", ::stop, Modifier.fillMaxWidth(),
+            enabled = status == ScanStatus.RUNNING && job != null)
+        else AstroPrimaryButton("Готово", onDismiss, Modifier.fillMaxWidth())
+    }
 }

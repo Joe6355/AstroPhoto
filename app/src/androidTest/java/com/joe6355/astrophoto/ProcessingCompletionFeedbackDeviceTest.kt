@@ -109,7 +109,7 @@ class ProcessingCompletionFeedbackDeviceTest {
                 }
             }
             composeRule.onNode(hasText("Ручная обработка") and
-                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
                 .performScrollTo().performClick()
             composeRule.onNodeWithText("OFF").performScrollTo().performClick()
             for (enabled in listOf(true, false)) {

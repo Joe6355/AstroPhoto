@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
 import com.joe6355.astrophoto.processing.jpeg.v2.registration.PerspectiveRotationGeometry
@@ -53,7 +54,7 @@ class SessionPhotoScanDeviceTest {
         }
 
         try {
-            makeStarField(sky)
+            makeStarField(context, sky)
             val starBytes = sky.readBytes()
             val first = addPhoto("001.jpg", starBytes)
             val second = addPhoto("002.jpg", starBytes)
@@ -78,6 +79,7 @@ class SessionPhotoScanDeviceTest {
                 assertEquals(listOf(first.providerUri), partial.map { it.photo.providerUri })
             }
             compose.setContent { AstroPhotoTheme { SessionPhotoScanDialog(session) {} } }
+            compose.onNodeWithText("Начать").performClick()
             compose.waitUntil(30_000) {
                 compose.onAllNodesWithText("Распознавание завершено").fetchSemanticsNodes().isNotEmpty()
             }
@@ -99,41 +101,42 @@ class SessionPhotoScanDeviceTest {
         }
     }
 
-    private fun makeStarField(jpeg: File) {
-        val width = 720
-        val height = 960
-        val centre = skyRay(90.0 - 193.0, 57.0)
-        val right = (centre cross StarRay(0.0, 0.0, 1.0)).unit()
-        val up = right cross centre
-        val focal = PerspectiveRotationGeometry.from35mmEquivalent(width, height, 28.0)!!.focalPixels
-        val directions = StarAlignmentCatalogue.read(context.assets.open(StarAlignmentCatalogue.ASSET)).equatorial
-        val pixels = IntArray(width * height) { Color.rgb(9, 9, 9) }
-        val points = directions.asSequence().mapNotNull { star ->
-            val depth = star dot centre
-            if (depth < 0.7) return@mapNotNull null
-            val x = width / 2.0 + focal * (star dot right) / depth
-            val y = height / 2.0 - focal * (star dot up) / depth
-            (x to y).takeIf { x > 5 && x < width - 6 && y > 5 && y < height - 6 }
-        }.take(60)
-        points.forEachIndexed { index, (x, y) ->
-            for (row in y.roundToInt() - 5..y.roundToInt() + 5) {
-                for (col in x.roundToInt() - 5..x.roundToInt() + 5) {
-                    val distance = (col - x) * (col - x) + (row - y) * (row - y)
-                    val shade = (9 + (241 - (index + 1) * 2.2) * exp(-distance / 2.9)).toInt()
-                    val pixel = row * width + col
-                    if (shade > Color.red(pixels[pixel])) pixels[pixel] = Color.rgb(shade, shade, shade)
-                }
+}
+
+internal fun makeStarField(context: android.content.Context, jpeg: File) {
+    val width = 720
+    val height = 960
+    val centre = skyRay(90.0 - 193.0, 57.0)
+    val right = (centre cross StarRay(0.0, 0.0, 1.0)).unit()
+    val up = right cross centre
+    val focal = PerspectiveRotationGeometry.from35mmEquivalent(width, height, 28.0)!!.focalPixels
+    val directions = StarAlignmentCatalogue.read(context.assets.open(StarAlignmentCatalogue.ASSET)).equatorial
+    val pixels = IntArray(width * height) { Color.rgb(9, 9, 9) }
+    val points = directions.asSequence().mapNotNull { star ->
+        val depth = star dot centre
+        if (depth < 0.7) return@mapNotNull null
+        val x = width / 2.0 + focal * (star dot right) / depth
+        val y = height / 2.0 - focal * (star dot up) / depth
+        (x to y).takeIf { x > 5 && x < width - 6 && y > 5 && y < height - 6 }
+    }.take(60)
+    points.forEachIndexed { index, (x, y) ->
+        for (row in y.roundToInt() - 5..y.roundToInt() + 5) {
+            for (col in x.roundToInt() - 5..x.roundToInt() + 5) {
+                val distance = (col - x) * (col - x) + (row - y) * (row - y)
+                val shade = (9 + (241 - (index + 1) * 2.2) * exp(-distance / 2.9)).toInt()
+                val pixel = row * width + col
+                if (shade > Color.red(pixels[pixel])) pixels[pixel] = Color.rgb(shade, shade, shade)
             }
         }
-        val bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-        try {
-            jpeg.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 98, it)) }
-            ExifInterface(jpeg).apply {
-                setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, "28")
-                saveAttributes()
-            }
-        } finally {
-            bitmap.recycle()
+    }
+    val bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    try {
+        jpeg.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 98, it)) }
+        ExifInterface(jpeg).apply {
+            setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, "28")
+            saveAttributes()
         }
+    } finally {
+        bitmap.recycle()
     }
 }

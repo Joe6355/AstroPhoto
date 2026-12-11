@@ -23,7 +23,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -47,7 +48,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -80,6 +83,8 @@ import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import com.joe6355.astrophoto.ui.AstroEmptyState
 import com.joe6355.astrophoto.ui.AstroExpandableSection
+import com.joe6355.astrophoto.ui.AstroProgressPanel
+import com.joe6355.astrophoto.ui.AstroTestTags
 import com.joe6355.astrophoto.ui.AstroLoadingState
 import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroScaffold
@@ -705,19 +710,22 @@ fun SessionDetailsScreen(
     var active by remember {
         mutableStateOf(sessionStore.load()?.folderName == session.folderName)
     }
-    var checkInProgress by remember { mutableStateOf(false) }
+    var checkInProgress by remember { mutableStateOf(true) }
     var checkRefreshKey by remember { mutableIntStateOf(0) }
     var badFrameCount by remember { mutableIntStateOf(0) }
     var manualBadFrameCount by remember { mutableIntStateOf(0) }
     var autoBadFrameCount by remember { mutableIntStateOf(0) }
     var stackingFrameCount by remember { mutableIntStateOf(0) }
     var showingFrames by remember { mutableStateOf(false) }
-    var showingPhotoScan by remember(session.folderName) { mutableStateOf(false) }
+    var panel by remember(session.folderName) { mutableStateOf<AlbumPanel?>(null) }
+    var albumFrames by remember(session.folderName) { mutableStateOf<List<SessionFrame>>(emptyList()) }
+    var openFrameKey by remember { mutableStateOf<String?>(null) }
+    var processingOpened by remember(session.folderName) { mutableStateOf(false) }
+    val stacker = rememberStacker(session.folderName)
     var showingProcessedResults by remember { mutableStateOf(false) }
     var pendingEditorFileName by remember(session.folderName) {
         mutableStateOf<String?>(null)
     }
-    var showingSessionCheck by remember(session.folderName) { mutableStateOf(false) }
     var exportInProgress by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var exportProgress by remember { mutableStateOf<SessionZipProgress?>(null) }
@@ -816,9 +824,11 @@ fun SessionDetailsScreen(
 
     fun requestExport() {
         if (exportInProgress) return
+        exportInProgress = true
         coroutineScope.launch {
             exportStatus = "Проверка свободного места..."
             val available = storageChecker.readAvailableSpace()
+            exportInProgress = false
             if (available.availableBytes == null) {
                 exportPrecheckWarning =
                     available.errorMessage ?: "Не удалось определить свободное место"
@@ -872,6 +882,7 @@ fun SessionDetailsScreen(
                         }
                     }
                     onRenamed(renamedSummary)
+                    checkRefreshKey++
                 },
                 onFailure = {
                     managementStatus =
@@ -923,6 +934,7 @@ fun SessionDetailsScreen(
                 ?: currentSummary
             currentSummary = refreshedSummary
             val frames = framesRepository.loadFrames(refreshedSummary)
+            albumFrames = frames.filter { it.category == SessionFrameCategory.LIGHTS_JPEG }
             val marks = marksStore.loadOrCreate(refreshedSummary)
             val existingKeys = frames.mapTo(mutableSetOf()) { it.key }
             val existingBadKeys = marks.bad.intersect(existingKeys)
@@ -932,10 +944,7 @@ fun SessionDetailsScreen(
             badFrameCount = existingBadKeys.size
             autoBadFrameCount = existingAutoBadKeys.size
             manualBadFrameCount = existingBadKeys.size - existingAutoBadKeys.size
-            stackingFrameCount = frames.count {
-                it.category == SessionFrameCategory.LIGHTS_JPEG &&
-                    it.key !in existingBadKeys
-            }
+            stackingFrameCount = albumFrames.count { it.key !in existingBadKeys }
             Log.i("AstroPhotoPostCompletion", "post_completion.session.refresh.done")
         } catch (error: CancellationException) {
             throw error
@@ -1001,6 +1010,7 @@ fun SessionDetailsScreen(
         ) {
             // Let the processing coroutine return before its composable scope is removed.
             yield()
+            panel = null
             showingProcessedResults = true
         }
     }
@@ -1008,7 +1018,9 @@ fun SessionDetailsScreen(
     if (showingFrames) {
         SessionFramesScreen(
             session = currentSummary,
+            initialFrameKey = openFrameKey,
             onBack = {
+                openFrameKey = null
                 showingFrames = false
                 checkRefreshKey++
             }
@@ -1035,343 +1047,188 @@ fun SessionDetailsScreen(
         return
     }
 
-    if (showingPhotoScan) {
-        SessionPhotoScanDialog(currentSummary) { showingPhotoScan = false }
+    fun openFrame(frame: SessionFrame) {
+        openFrameKey = frame.key
+        showingFrames = true
     }
 
+    val busy = managementInProgress || exportInProgress || timelapseInProgress || stackingInProgress
+    val closePanel = { panel = null }
+    val colors = MaterialTheme.colorScheme
+    val count = if (checkInProgress) currentSummary.lightFrames else albumFrames.size
+    val fileSize = formatFileSize(currentSummary.totalSizeBytes)
     LazyColumn(
         state = detailsListState,
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("session-details-list")
-            .safeDrawingPadding(),
-        contentPadding = PaddingValues(16.dp, 24.dp, 16.dp, 36.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxSize().testTag("session-details-list").safeDrawingPadding(),
+        contentPadding = PaddingValues(bottom = 16.dp)
     ) {
         item {
-            AstroTopBar(
-                title = currentSummary.sessionName,
-                onBack = onBack,
-                actions = {
-                    TextButton(onClick = { onOpenHelp(HelpTopic.SESSIONS) }) {
-                        Text("?")
+            AlbumHeader(currentSummary, albumFrames.firstOrNull(), count, fileSize, active,
+                onBack = onBack, onMenu = { panel = AlbumPanel.MENU })
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                managementStatus?.let {
+                    Text(it, color = if (it.startsWith("Сессия")) colors.primary else colors.error)
+                }
+                AlbumStrip(albumFrames, checkInProgress, onAll = {
+                    if (albumFrames.isEmpty()) showingFrames = true else panel = AlbumPanel.GRID
+                }, onFrame = ::openFrame)
+                Spacer(Modifier.height(20.dp))
+                val running = processingStates[session.folderName]?.takeIf { it.running }
+                if (running != null && panel != AlbumPanel.PROCESSING) {
+                    AstroProgressPanel("Идёт обработка", running.statusWithEta,
+                        if (running.total > 0) running.current.toFloat() / running.total else null,
+                        onCancel = {
+                            stacker.cancelProfileRegistration()
+                            SessionProcessingCoordinator.cancel(session.folderName)
+                        }, modifier = Modifier.testTag(AstroTestTags.ProcessingProgress))
+                } else {
+                    Button(onClick = {
+                        processingOpened = true
+                        panel = AlbumPanel.PROCESSING
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(16.dp), enabled = !busy) {
+                        Icon(painterResource(R.drawable.ic_album_layers), null, Modifier.size(21.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Улучшить фото", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     }
                 }
-            )
-            if (active) {
-                Text(
-                    "Активная сессия",
-                    modifier = Modifier.padding(horizontal = AstroSpacing.Lg),
-                    color = AstroColors.Success
-                )
-            }
-            currentSummary.skyTarget?.let { target ->
-                Text("Объект · ${target.label}", Modifier.padding(horizontal = AstroSpacing.Lg).testTag("session-sky-object"),
-                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(7.dp))
+                if (count > 0) {
+                    AlbumAction(R.drawable.ic_album_scan, "Распознать объекты", "По всем кадрам · офлайн",
+                        enabled = !busy) { panel = AlbumPanel.SCAN }
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
+                }
+                AlbumAction(R.drawable.ic_album_movie, "Создать таймлапс", "Видео из серии снимков",
+                    enabled = !busy) { panel = AlbumPanel.TIMELAPSE }
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
+                AlbumAction(R.drawable.ic_album_images, "Результаты обработки") { showingProcessedResults = true }
             }
         }
-        item {
-            DetailCard(
-                "Файлы",
-                "Lights JPEG: ${currentSummary.lightsJpeg}\n" +
-                    "Darks JPEG: ${currentSummary.darksJpeg}\n" +
-                    "Общий размер: ${formatFileSize(currentSummary.totalSizeBytes)}"
-            )
+    }
+
+    // Keep progress, chosen settings and the continuation dialog alive if the sheet is collapsed.
+    if (processingOpened) {
+        JpegStackingBlock(
+            session = currentSummary,
+            refreshKey = checkRefreshKey,
+            onStackCompleted = { checkRefreshKey++ },
+            onResultReady = { fileName -> pendingEditorFileName = fileName },
+            onOpenHelp = onOpenHelp,
+            onOpenResults = { panel = null; showingProcessedResults = true },
+            operationsEnabled = !exportInProgress && !timelapseInProgress && !managementInProgress,
+            stacker = stacker,
+            panel = { content ->
+                if (panel == AlbumPanel.PROCESSING) {
+                    SessionAlbumSheet("Улучшить фото", closePanel) { content() }
+                }
+            }
+        )
+    }
+
+    when (panel) {
+        AlbumPanel.MENU -> SessionAlbumSheet("Сессия", closePanel) {
+            AlbumAction(R.drawable.ic_album_info, "Сведения о съёмке") { panel = AlbumPanel.INFO }
+            AlbumAction(R.drawable.ic_album_check, "Проверить сессию") { panel = AlbumPanel.CHECK }
+            AlbumAction(R.drawable.ic_album_pencil, "Переименовать", enabled = !busy) {
+                panel = null
+                requestManagement(SessionManagementAction.RENAME)
+            }
+            AlbumAction(R.drawable.ic_album_pin, if (active) "Сессия активна" else "Сделать активной",
+                enabled = !active && !busy) {
+                sessionStore.save(currentSummary.toShootingSession())
+                active = true
+                panel = null
+                onActivated()
+            }
+            AlbumAction(R.drawable.ic_album_archive, "Экспорт ZIP", enabled = !busy) { panel = AlbumPanel.EXPORT }
+            AlbumAction(R.drawable.ic_album_help, "Справка") {
+                panel = null
+                onOpenHelp(HelpTopic.SESSIONS)
+            }
+            HorizontalDivider(color = colors.outlineVariant)
+            AlbumAction(R.drawable.ic_album_trash, "Удалить сессию", enabled = !busy, destructive = true) {
+                panel = null
+                requestManagement(SessionManagementAction.DELETE)
+            }
         }
-        item {
+        AlbumPanel.INFO -> SessionAlbumSheet("Сведения о съёмке", closePanel) {
+            Text(currentSummary.sessionName, style = MaterialTheme.typography.titleMedium)
+            Text("Основных JPEG · ${currentSummary.lightFrames}\nТёмных JPEG · ${currentSummary.darkFrames}\nОбщий размер · $fileSize",
+                color = colors.onSurfaceVariant)
             AstroExpandableSection(title = "Технические сведения") {
                 DetailCard("Путь", currentSummary.relativePath)
                 DetailCard("session_info.txt", currentSummary.infoContent)
             }
         }
-        item {
-            AstroExpandableSection(title = "Управление сессией") {
-                Button(
-                    onClick = { requestManagement(SessionManagementAction.RENAME) },
-                    enabled = !managementInProgress,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                ) {
-                    Text("Переименовать")
-                }
-                Button(
-                    onClick = { requestManagement(SessionManagementAction.DELETE) },
-                    enabled = !managementInProgress,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AstroColors.Destructive,
-                        contentColor = AstroColors.OnDestructive
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                ) {
-                    Text("Удалить сессию")
-                }
-                AstroSecondaryButton(
-                    text = if (showingSessionCheck) {
-                        "Скрыть проверку сессии"
-                    } else {
-                        "Проверка сессии"
-                    },
-                    onClick = { showingSessionCheck = !showingSessionCheck },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (showingSessionCheck) {
-                    SessionQualityBlock(
-                        session = currentSummary,
-                        badFrameCount = badFrameCount,
-                        manualBadFrameCount = manualBadFrameCount,
-                        autoBadFrameCount = autoBadFrameCount,
-                        stackingFrameCount = stackingFrameCount,
-                        loading = checkInProgress,
-                        onRefresh = { checkRefreshKey++ }
-                    )
-                }
-            }
-            managementStatus?.let {
-                Text(
-                    text = it,
-                    modifier = Modifier.padding(top = 8.dp),
-                    color = if (it.startsWith("Ошибка")) {
-                        AstroColors.Error
-                    } else {
-                        AstroColors.Success
-                    }
-                )
-            }
+        AlbumPanel.CHECK -> SessionAlbumSheet("Проверка сессии", closePanel) {
+            SessionQualityBlock(currentSummary, badFrameCount, manualBadFrameCount, autoBadFrameCount,
+                stackingFrameCount, checkInProgress) { checkRefreshKey++ }
         }
-        item {
-            AstroPrimaryButton(
-                text = "Кадры сессии",
-                onClick = { showingFrames = true },
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (currentSummary.lightFrames > 0) {
-                AstroSecondaryButton(
-                    text = "Распознать объекты",
-                    onClick = { showingPhotoScan = true },
-                    enabled = !managementInProgress,
-                    modifier = Modifier.fillMaxWidth().padding(top = AstroSpacing.Sm)
-                )
-            }
+        AlbumPanel.GRID -> SessionAlbumSheet("Кадры сессии", closePanel, scrollable = false) {
+            AlbumGrid(albumFrames, ::openFrame, onManage = {
+                panel = null
+                showingFrames = true
+            })
         }
-        item {
-            AstroSecondaryButton(
-                text = "Результаты обработки",
-                onClick = { showingProcessedResults = true },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        item {
-            JpegStackingBlock(
-                session = currentSummary,
-                refreshKey = checkRefreshKey,
-                onStackCompleted = { checkRefreshKey++ },
-                onResultReady = { fileName -> pendingEditorFileName = fileName },
-                onOpenHelp = onOpenHelp,
-                onOpenResults = { showingProcessedResults = true },
-                operationsEnabled = !exportInProgress &&
-                    !timelapseInProgress &&
-                    !managementInProgress,
-                onOperationStateChanged = {}
-            )
-        }
-        item {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Таймлапс звёзд",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "MP4 из Lights JPEG без кадров, отмеченных как брак. " +
-                            "Результат: Movies/AstroPhoto.",
-                        modifier = Modifier.padding(top = 6.dp),
-                        color = AstroColors.TextSecondary
-                    )
-                    Text("Частота кадров", modifier = Modifier.padding(top = 12.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                        OutlinedButton(onClick = { fpsMenuExpanded = true },
-                            enabled = !timelapseInProgress,
-                            shape = MaterialTheme.shapes.small,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Text("$timelapseFps кадр/с", style = MaterialTheme.typography.bodyLarge)
-                                Text("⌄", style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                        DropdownMenu(expanded = fpsMenuExpanded && !timelapseInProgress,
-                            modifier = Modifier.width(maxWidth),
-                            shape = MaterialTheme.shapes.small,
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            onDismissRequest = { fpsMenuExpanded = false }) {
-                            SessionTimelapseExporter.SUPPORTED_FPS.sorted().forEach { fps ->
-                                DropdownMenuItem(
-                                    text = { Text("$fps кадр/с") },
-                                    trailingIcon = { if (timelapseFps == fps) Text("✓") },
-                                    onClick = { timelapseFps = fps; fpsMenuExpanded = false })
-                            }
-                        }
+        AlbumPanel.SCAN -> SessionPhotoScanDialog(currentSummary, onDismiss = closePanel)
+        AlbumPanel.TIMELAPSE -> SessionAlbumSheet("Создать таймлапс", closePanel, dismissible = !timelapseInProgress) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Частота кадров", Modifier.weight(1f))
+                Box {
+                    TextButton(onClick = { fpsMenuExpanded = true }, enabled = !timelapseInProgress) {
+                        Text("$timelapseFps кадр/с  ▾")
                     }
-                    Button(
-                        onClick = {
-                            if (exportInProgress || stackingInProgress || managementInProgress) {
-                                timelapseStatus = "Сначала завершите текущую операцию"
-                            } else {
-                                startTimelapse()
-                            }
-                        },
-                        enabled = !timelapseInProgress && stackingFrameCount >= 2,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Text(if (timelapseInProgress) "Создание MP4..." else "Создать MP4")
-                    }
-                    if (stackingFrameCount < 2 && !checkInProgress) {
-                        Text(
-                            "Нужно минимум 2 подходящих Lights JPEG.",
-                            modifier = Modifier.padding(top = 6.dp),
-                            color = AstroColors.TextSecondary
-                        )
-                    }
-                    if (timelapseInProgress) {
-                        timelapseProgress?.let { progress ->
-                            Text(
-                                progress.message,
-                                modifier = Modifier.padding(top = 8.dp),
-                                color = AstroColors.TextSecondary
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = {
-                                val progress = timelapseProgress
-                                if (progress != null && progress.total > 0) {
-                                    progress.current.toFloat() / progress.total
-                                } else {
-                                    0f
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                        )
-                    }
-                    timelapseStatus?.let { status ->
-                        Text(
-                            status,
-                            modifier = Modifier.padding(top = 8.dp),
-                            color = if (status.startsWith("Ошибка")) {
-                                AstroColors.Error
-                            } else {
-                                AstroColors.Success
-                            }
-                        )
-                    }
-                    lastTimelapseResult?.let { result ->
-                        Button(
-                            onClick = {
-                                shareTimelapse(context, result)?.let { timelapseStatus = it }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                        ) {
-                            Text("Поделиться MP4")
+                    DropdownMenu(expanded = fpsMenuExpanded, onDismissRequest = { fpsMenuExpanded = false }) {
+                        SessionTimelapseExporter.SUPPORTED_FPS.sorted().forEach { fps ->
+                            DropdownMenuItem(text = { Text("$fps кадр/с") },
+                                trailingIcon = { if (timelapseFps == fps) Text("✓") },
+                                onClick = { timelapseFps = fps; fpsMenuExpanded = false })
                         }
                     }
                 }
             }
-        }
-        item {
-            Button(
-                onClick = {
-                    if (stackingInProgress || timelapseInProgress || managementInProgress) {
-                        exportStatus = "Сначала завершите текущую операцию"
-                    } else {
-                        requestExport()
-                    }
-                },
-                enabled = !exportInProgress,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-            ) {
-                Text(if (exportInProgress) "Экспорт..." else "Экспорт ZIP")
-            }
-            if (exportInProgress) {
-                exportProgress?.let { progress ->
-                    Text(
-                        text = progress.message,
-                        modifier = Modifier.padding(top = 8.dp),
-                        color = AstroColors.TextSecondary
-                    )
-                }
-                LinearProgressIndicator(
-                    progress = {
-                        val progress = exportProgress
-                        if (progress != null && progress.total > 0) {
-                            progress.current.toFloat() / progress.total
-                        } else {
-                            0f
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                )
-            }
-            exportStatus?.let { status ->
-                Text(
-                    text = status,
-                    modifier = Modifier.padding(top = 8.dp),
-                    color = if (status.startsWith("Ошибка")) {
-                        AstroColors.Error
-                    } else {
-                        AstroColors.Success
-                    }
-                )
-            }
-            lastExportResult?.let { exported ->
-                Button(
-                    onClick = {
-                        shareSessionZip(context, exported)?.let {
-                            exportStatus = it
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    Text("Поделиться ZIP")
+            val seconds = java.text.NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+                maximumFractionDigits = 2
+            }.format(stackingFrameCount.toDouble() / timelapseFps)
+            Text(when {
+                checkInProgress -> "Проверяем кадры…"
+                stackingFrameCount < 2 -> "Нужно минимум 2 подходящих кадра."
+                else -> "${albumFrameCount(stackingFrameCount)} · ≈ $seconds с · без брака"
+            }, color = colors.onSurfaceVariant)
+            if (timelapseInProgress) {
+                timelapseProgress?.let { progress ->
+                    Text(progress.message)
+                    LinearProgressIndicator(progress = { progress.current.toFloat() / progress.total.coerceAtLeast(1) },
+                        modifier = Modifier.fillMaxWidth())
                 }
             }
-        }
-        item {
-            Button(
-                onClick = {
-                    sessionStore.save(currentSummary.toShootingSession())
-                    active = true
-                    onActivated()
-                },
-                enabled = !active,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (active) "Сессия активна" else "Сделать активной")
+            timelapseStatus?.let { Text(it, color = if (it.startsWith("Ошибка")) colors.error else colors.primary) }
+            AstroPrimaryButton(if (timelapseInProgress) "Создание MP4…" else "Создать MP4", ::startTimelapse,
+                modifier = Modifier.fillMaxWidth(), enabled = !busy && !checkInProgress && stackingFrameCount >= 2)
+            lastTimelapseResult?.let { result ->
+                AstroSecondaryButton("Поделиться MP4", {
+                    shareTimelapse(context, result)?.let { timelapseStatus = it }
+                }, modifier = Modifier.fillMaxWidth())
             }
         }
+        AlbumPanel.EXPORT -> SessionAlbumSheet("Экспорт ZIP", closePanel, dismissible = !exportInProgress) {
+            Text("Кадры, результаты обработки и сведения о съёмке", color = colors.onSurfaceVariant)
+            exportProgress?.let { progress ->
+                Text(progress.message)
+                LinearProgressIndicator(progress = { progress.current.toFloat() / progress.total.coerceAtLeast(1) },
+                    modifier = Modifier.fillMaxWidth())
+            }
+            exportStatus?.let { Text(it, color = if (it.startsWith("Ошибка")) colors.error else colors.primary) }
+            AstroPrimaryButton("Создать архив", ::requestExport, modifier = Modifier.fillMaxWidth(), enabled = !busy)
+            lastExportResult?.let { result ->
+                AstroSecondaryButton("Поделиться ZIP", {
+                    shareSessionZip(context, result)?.let { exportStatus = it }
+                }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        AlbumPanel.PROCESSING, null -> Unit
     }
 
     exportStorageWarning?.let { warning ->
@@ -1590,11 +1447,6 @@ private fun SessionQualityBlock(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Проверка сессии",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
                 text = report.status.title,
                 modifier = Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.titleMedium,
@@ -1609,8 +1461,6 @@ private fun SessionQualityBlock(
             )
             Text("Основные JPEG: ${session.lightsJpeg}")
             Text("Тёмные JPEG: ${session.darksJpeg}")
-            Text("Всего light frames: ${session.lightFrames}")
-            Text("Всего dark frames: ${session.darkFrames}")
             Text("Всего кадров: ${session.lightFrames + session.darkFrames}")
             Text(
                 "Кадров без брака: ${
@@ -1619,9 +1469,8 @@ private fun SessionQualityBlock(
             )
             Text("Брак вручную: $manualBadFrameCount")
             Text("Найдено автоотбором: $autoBadFrameCount")
-            Text("Будет использовано в JPEG stacking: $stackingFrameCount")
+            Text("Подходит для сложения: $stackingFrameCount")
             Text("session_info.txt: ${if (hasInfo) "есть" else "нет"}")
-            Text("JPEG: ${if (session.lightsJpeg + session.darksJpeg > 0) "есть" else "нет"}")
             Text("Размер: ${formatFileSize(session.totalSizeBytes)}")
 
             report.metadataSummary?.let {

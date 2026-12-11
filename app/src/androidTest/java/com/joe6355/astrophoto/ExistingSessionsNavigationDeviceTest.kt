@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -54,7 +55,7 @@ class ExistingSessionsNavigationDeviceTest {
                 composeRule.onNodeWithText(session.sessionName).performClick()
                 composeRule.onNodeWithTag("session-details-list").assertIsDisplayed()
                 if (systemBack) pressBack()
-                else composeRule.onNodeWithText("Назад").performClick()
+                else composeRule.onNodeWithContentDescription("Назад").performClick()
                 waitForList("sessions-list")
                 assertSamePosition(session.sessionName, before)
             }
@@ -70,15 +71,19 @@ class ExistingSessionsNavigationDeviceTest {
         composeRule.onNodeWithTag("sessions-list").performScrollToIndex(index)
         composeRule.onNodeWithText(sessions[index].sessionName).performClick()
         composeRule.onNodeWithTag("session-details-list")
-            .performScrollToNode(hasText("Кадры сессии"))
-        val before = composeRule.onNodeWithText("Кадры сессии")
+            .performScrollToNode(hasText("Кадры"))
+        val before = composeRule.onNodeWithText("Кадры")
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        composeRule.onNodeWithText("Кадры сессии").performClick()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("album-frame-0").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("album-all").performClick()
+        composeRule.onNodeWithText("Отбор и обрезка").performClick()
         waitForList("session-frames-list")
         composeRule.onNodeWithTag("session-frames-list").performScrollToIndex(20)
         pressBack()
         composeRule.onNodeWithTag("session-details-list").assertIsDisplayed()
-        assertSamePosition("Кадры сессии", before)
+        assertSamePosition("Кадры", before)
     }
 
     private fun existingSessions(): List<SessionSummary> {

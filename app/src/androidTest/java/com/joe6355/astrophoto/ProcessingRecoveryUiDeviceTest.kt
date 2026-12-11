@@ -62,7 +62,7 @@ class ProcessingRecoveryUiDeviceTest {
             })
         }
         try {
-            composeRule.onNodeWithText("Назад").performClick()
+            composeRule.onNodeWithContentDescription("Назад").performClick()
             waitForList("sessions-list")
             assertTrue(SessionProcessingCoordinator.isActive(folder))
             openCopy()

@@ -1,0 +1,26 @@
+package com.joe6355.astrophoto
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SessionAlbumTest {
+    private fun session(folder: String, name: String = folder) =
+        SessionSummary(folder, name, "", 0, 0, 0, 0, "")
+
+    @Test fun cameraFolderShowsCaptureTimeEvenAfterImport() {
+        val album = session("Session_20260805_035331").copy(createdAtMillis = 1L)
+        assertEquals(AlbumHeading("5 августа 2026", "03:53", null), albumHeading(album))
+        assertEquals("дорога 10", albumHeading(session("Session_20260813_000543_дорога_10")).name)
+        assertEquals("На реке", albumHeading(session("Session_20260813_000543_дорога_10", "На реке")).name)
+    }
+
+    @Test fun invalidTimestampDoesNotInventADate() {
+        assertEquals("Дата неизвестна", albumHeading(session("Session_20260231_122023")).date)
+        assertEquals(AlbumHeading("Дата неизвестна", null, "Альбом"), albumHeading(session("Альбом")))
+    }
+
+    @Test fun frameCounterUsesRussianEndings() {
+        assertEquals(listOf("0 кадров", "1 кадр", "2 кадра", "10 кадров", "11 кадров", "14 кадров",
+            "21 кадр", "24 кадра", "111 кадров"), listOf(0, 1, 2, 10, 11, 14, 21, 24, 111).map(::albumFrameCount))
+    }
+}
