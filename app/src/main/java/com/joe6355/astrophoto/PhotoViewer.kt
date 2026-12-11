@@ -150,13 +150,10 @@ internal fun PhotoViewer(source: ImageSourceReference, modifier: Modifier = Modi
         val current = decoder ?: return@LaunchedEffect
         if (!activePage || !annotateStars || !showStars || starStatus != null) return@LaunchedEffect
         starStatus = try {
-            val recognized = recognizePhotoStars(context.assets, current)
+            val recognized = PhotoStarRecognizer(context.assets).recognize(current)
             if (recognized == null) PhotoStarStatus.Unconfirmed else {
                 withContext(Dispatchers.IO) {
-                    runCatching {
-                        val targets = recognized.namedStars + recognized.objects.map { it.target }
-                        PhotoFigureJournal.record(context, source, recognized.figures.map { it.name }.toSet(), targets)
-                    }
+                    runCatching { PhotoFigureJournal.recordRecognition(context, source, recognized) }
                 }
                 PhotoStarStatus.Identified(recognized)
             }

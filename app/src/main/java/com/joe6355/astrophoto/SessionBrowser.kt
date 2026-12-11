@@ -712,6 +712,7 @@ fun SessionDetailsScreen(
     var autoBadFrameCount by remember { mutableIntStateOf(0) }
     var stackingFrameCount by remember { mutableIntStateOf(0) }
     var showingFrames by remember { mutableStateOf(false) }
+    var showingPhotoScan by remember(session.folderName) { mutableStateOf(false) }
     var showingProcessedResults by remember { mutableStateOf(false) }
     var pendingEditorFileName by remember(session.folderName) {
         mutableStateOf<String?>(null)
@@ -1034,6 +1035,10 @@ fun SessionDetailsScreen(
         return
     }
 
+    if (showingPhotoScan) {
+        SessionPhotoScanDialog(currentSummary) { showingPhotoScan = false }
+    }
+
     LazyColumn(
         state = detailsListState,
         modifier = Modifier
@@ -1142,6 +1147,14 @@ fun SessionDetailsScreen(
                 onClick = { showingFrames = true },
                 modifier = Modifier.fillMaxWidth()
             )
+            if (currentSummary.lightFrames > 0) {
+                AstroSecondaryButton(
+                    text = "Распознать объекты",
+                    onClick = { showingPhotoScan = true },
+                    enabled = !managementInProgress,
+                    modifier = Modifier.fillMaxWidth().padding(top = AstroSpacing.Sm)
+                )
+            }
         }
         item {
             AstroSecondaryButton(

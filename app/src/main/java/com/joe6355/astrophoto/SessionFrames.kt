@@ -206,6 +206,7 @@ class SessionFramesRepository(private val context: Context) {
 
             while (cursor.moveToNext()) {
                 val path = cursor.getString(pathIndex).orEmpty()
+                if (!path.startsWith(basePath)) continue
                 val category = frameCategory(path) ?: continue
                 val name = cursor.getString(nameIndex).orEmpty()
                 if (name.isBlank()) continue
@@ -267,12 +268,6 @@ class SessionFramesRepository(private val context: Context) {
         }
     }
 
-    private fun String.isJpegFileName(): Boolean {
-        val extension = substringAfterLast('.', "").lowercase(Locale.US)
-        return extension == "jpg" || extension == "jpeg"
-    }
-
-
     private fun decodeSampledBitmap(path: String, maxSize: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
@@ -287,6 +282,11 @@ class SessionFramesRepository(private val context: Context) {
             BitmapFactory.Options().apply { inSampleSize = sampleSize }
         )
     }
+}
+
+internal fun String.isJpegFileName(): Boolean {
+    val extension = substringAfterLast('.', "").lowercase(Locale.US)
+    return extension == "jpg" || extension == "jpeg"
 }
 
 class FrameMarksStore(private val context: Context) {

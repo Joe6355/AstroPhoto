@@ -12,22 +12,26 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val PHOTO_STAR_TIMEOUT_MS = 16_000L
 
-internal suspend fun recognizePhotoStars(assets: AssetManager, source: PhotoRegionSource): PhotoStarSolution? =
-    withTimeoutOrNull(PHOTO_STAR_TIMEOUT_MS) {
-        val image = withContext(Dispatchers.IO) {
-            val bitmap = source.overview().bitmap
-            try { bitmap.toArgbPixelImage() } finally { bitmap.recycle() }
+internal class PhotoStarRecognizer(assets: AssetManager) {
+    private val matcher by lazy { openPhotoStarMatcher(assets) }
+
+    suspend fun recognize(source: PhotoRegionSource): PhotoStarSolution? =
+        withTimeoutOrNull(PHOTO_STAR_TIMEOUT_MS) {
+            val image = withContext(Dispatchers.IO) {
+                val bitmap = source.overview().bitmap
+                try { bitmap.toArgbPixelImage() } finally { bitmap.recycle() }
+            }
+            withContext(Dispatchers.Default) {
+                val task = currentCoroutineContext()
+                val stars = JpegStarDetector().detect(image, SkyMask.full(image.width, image.height),
+                    maxStars = PHOTO_STAR_MAX_DETECTIONS, useLocalBackground = true,
+                    checkCancelled = { task.ensureActive() }).stars
+                if (stars.size < PHOTO_STAR_MIN_MATCHES) return@withContext null
+                val catalogue = withContext(Dispatchers.IO) { matcher }
+                catalogue.solve(stars, image.width, image.height, source.equivalentFocalLength) { task.ensureActive() }
+            }
         }
-        withContext(Dispatchers.Default) {
-            val task = currentCoroutineContext()
-            val stars = JpegStarDetector().detect(image, SkyMask.full(image.width, image.height),
-                maxStars = PHOTO_STAR_MAX_DETECTIONS, useLocalBackground = true,
-                checkCancelled = { task.ensureActive() }).stars
-            if (stars.size < PHOTO_STAR_MIN_MATCHES) return@withContext null
-            val matcher = withContext(Dispatchers.IO) { openPhotoStarMatcher(assets) }
-            matcher.solve(stars, image.width, image.height, source.equivalentFocalLength) { task.ensureActive() }
-        }
-    }
+}
 
 internal fun openPhotoStarMatcher(assets: AssetManager): PhotoStarMatcher {
     val directions = StarAlignmentCatalogue.read(assets.open(StarAlignmentCatalogue.ASSET)).equatorial

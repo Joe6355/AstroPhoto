@@ -63,22 +63,32 @@ internal object PhotoFigureJournal {
 
     private fun preferences(context: Context) = context.getSharedPreferences("astrophoto_photo_figures", Context.MODE_PRIVATE)
 
-    fun record(context: Context, photo: ImageSourceReference, figures: Set<String>, targets: Set<PlannerTarget> = emptySet()) {
-        val reference = resolve(context, photo) ?: return
-        val key = reference.journalKey() ?: return
+    fun isIndexed(context: Context, resolvedPhoto: ImageSourceReference): Boolean =
+        resolvedPhoto.journalKey()?.let(preferences(context)::contains) == true
+
+    fun recordRecognition(context: Context, photo: ImageSourceReference, solution: PhotoStarSolution): PhotoIndexResult {
+        val figures = solution.figures.mapTo(mutableSetOf()) { it.name }
+        val targets = solution.namedStars + solution.objects.map { it.target }
+        if (figures.isEmpty() && targets.isEmpty()) return PhotoIndexResult.NO_OBJECTS
+        return if (record(context, photo, figures, targets)) PhotoIndexResult.INDEXED else PhotoIndexResult.UNAVAILABLE
+    }
+
+    fun record(context: Context, photo: ImageSourceReference, figures: Set<String>, targets: Set<PlannerTarget> = emptySet()): Boolean {
+        val reference = resolve(context, photo) ?: return false
+        val key = reference.journalKey() ?: return false
         val prefs = preferences(context)
         if (figures.isEmpty() && targets.isEmpty()) {
             if (prefs.contains(key)) {
                 prefs.edit().remove(key).apply()
                 changes.update { it + 1 }
             }
-            return
+            return false
         }
         val uri = reference.providerUri?.let(Uri::parse)
         if (uri != null && uri.authority != "media" && reference.legacyFilePath == null) {
             val resolver = context.contentResolver
             if (resolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission } &&
-                runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isFailure) return
+                runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isFailure) return false
         }
         val json = JSONObject().apply {
             put("name", reference.displayName)
@@ -92,6 +102,7 @@ internal object PhotoFigureJournal {
             prefs.edit().putString(key, json).apply()
             changes.update { it + 1 }
         }
+        return true
     }
 
     fun entries(context: Context): List<PhotoFigureEntry> = preferences(context).all.values.mapNotNull { value ->
