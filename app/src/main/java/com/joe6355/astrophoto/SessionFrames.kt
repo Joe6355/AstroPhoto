@@ -29,6 +29,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -425,6 +428,7 @@ internal fun SessionCover(session: SessionSummary, modifier: Modifier = Modifier
 @Composable
 fun SessionFramesScreen(
     session: SessionSummary,
+    initialFrameKey: String? = null,
     onBack: () -> Unit
 ) {
     val framesListState = rememberLazyListState()
@@ -441,6 +445,7 @@ fun SessionFramesScreen(
     var loading by remember { mutableStateOf(true) }
     var selectedCategory by remember { mutableStateOf(SessionFrameCategory.LIGHTS_JPEG) }
     var selectedFrame by remember { mutableStateOf<SessionFrame?>(null) }
+    var openedFromAlbum by remember { mutableStateOf(initialFrameKey != null) }
     var cropManifest by remember { mutableStateOf(CropManifest()) }
     var cropOriginal by remember { mutableStateOf<SessionFrame?>(null) }
     var cropMessage by remember { mutableStateOf<String?>(null) }
@@ -460,6 +465,13 @@ fun SessionFramesScreen(
         )
         if (frames.none { it.category == selectedCategory }) {
             frames.firstOrNull()?.let { selectedCategory = it.category }
+        }
+        if (openedFromAlbum && refreshKey == 0) {
+            selectedFrame = frames.firstOrNull { it.key == initialFrameKey }
+            if (selectedFrame == null) {
+                openedFromAlbum = false
+                cropMessage = "Кадр больше недоступен"
+            }
         }
         loading = false
     }
@@ -510,7 +522,8 @@ fun SessionFramesScreen(
         categoryCount(it) > 0
     }
 
-    AstroScaffold(title = "Кадры сессии", onBack = onBack) {
+    if (openedFromAlbum && loading) AstroLoadingState(message = "Открываем кадр…", modifier = Modifier.fillMaxSize())
+    if (!openedFromAlbum) AstroScaffold(title = "Кадры сессии", onBack = onBack) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -606,9 +619,12 @@ fun SessionFramesScreen(
         }
     }
 
-    selectedFrame?.let { frame ->
-        val categoryFrames = frames.filter { it.category == frame.category }
-        val index = categoryFrames.indexOfFirst { it.key == frame.key }
+    selectedFrame?.let { initial ->
+        val categoryFrames = remember(frames, initial.category) { frames.filter { it.category == initial.category } }
+        val index = categoryFrames.indexOfFirst { it.key == initial.key }
+        if (index < 0) return@let
+        val pager = rememberPagerState(initialPage = index) { categoryFrames.size }
+        val frame = categoryFrames[pager.currentPage]
         val cropEntry = if (frame.category == SessionFrameCategory.CROPPED_JPEG) {
             cropManifest.entries.firstOrNull { it.croppedFileName == frame.fileName }
         } else {
@@ -617,24 +633,16 @@ fun SessionFramesScreen(
         val cropSource = cropEntry?.let { originalsByKey[it.originalKey] }
             ?: frame.takeIf { it.category == SessionFrameCategory.LIGHTS_JPEG }
         FrameViewerDialog(
-            frame = frame,
+            frames = categoryFrames,
+            pager = pager,
             marks = marks,
-            markingEnabled = !savingMarks,
+            markingEnabled = !savingMarks && !pager.isScrollInProgress,
             markSaveError = markSaveError,
             cropEntry = cropEntry,
-            hasPrevious = index > 0,
-            hasNext = index >= 0 && index < categoryFrames.lastIndex,
-            onPrevious = {
-                if (index > 0) selectedFrame = categoryFrames[index - 1]
-            },
-            onNext = {
-                if (index >= 0 && index < categoryFrames.lastIndex) {
-                    selectedFrame = categoryFrames[index + 1]
-                }
-            },
             onToggleBad = { updateMarks(marks.toggleBad(frame.markKey)) },
             onToggleFavorite = { updateMarks(marks.toggleFavorite(frame.markKey)) },
             onCrop = {
+                openedFromAlbum = false
                 selectedFrame = null
                 cropSource?.let { cropOriginal = it }
             },
@@ -644,6 +652,7 @@ fun SessionFramesScreen(
                         cropsRepository.deleteCrop(session, entry)
                             .onSuccess {
                                 cropMessage = "Обрезка удалена; оригинал сохранён"
+                                openedFromAlbum = false
                                 selectedFrame = null
                                 refreshKey++
                             }
@@ -651,7 +660,7 @@ fun SessionFramesScreen(
                     }
                 }
             },
-            onDismiss = { selectedFrame = null }
+            onDismiss = { if (openedFromAlbum) onBack() else selectedFrame = null }
         )
     }
 
@@ -843,22 +852,23 @@ fun FrameActionRow(
 
 @Composable
 private fun FrameViewerDialog(
-    frame: SessionFrame,
+    frames: List<SessionFrame>,
+    pager: PagerState,
     marks: FrameMarks,
     markingEnabled: Boolean,
     markSaveError: String?,
     cropEntry: CropManifestEntry?,
-    hasPrevious: Boolean,
-    hasNext: Boolean,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
     onToggleBad: () -> Unit,
     onToggleFavorite: () -> Unit,
     onCrop: () -> Unit,
     onDeleteCrop: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val frame = frames[pager.currentPage]
     val status = frameStatus(frame, marks)
+    val layers = rememberPhotoLayers(frames, null)
+    val exposure = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -895,34 +905,39 @@ private fun FrameViewerDialog(
                 Text(it, color = AstroColors.Error, style = MaterialTheme.typography.bodySmall)
             }
 
-            PhotoViewer(
-                source = imageSourceReference(frame.fileName, frame.displayPath, null,
-                    frame.contentUri, frame.filePath),
-                annotateStars = frame.category == SessionFrameCategory.LIGHTS_JPEG,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(vertical = 12.dp)
-            )
+            HorizontalPager(state = pager, key = { frames[it].key },
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp).testTag("session-frame-pager")) { page ->
+                val item = frames[page]
+                PhotoViewer(
+                    source = imageSourceReference(item.fileName, item.displayPath, null, item.contentUri, item.filePath),
+                    annotateStars = item.category == SessionFrameCategory.LIGHTS_JPEG,
+                    modifier = Modifier.fillMaxSize(), state = remember(item) { PhotoViewState(exposure) },
+                    layers = layers, inPager = frames.size > 1, activePage = page == pager.settledPage
+                )
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    IconButton(onClick = onPrevious, enabled = hasPrevious) {
+                    IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
+                        enabled = pager.currentPage > 0 && !pager.isScrollInProgress) {
                         Icon(painterResource(R.drawable.ic_photo_back), "Предыдущий кадр")
                     }
                     if (frame.category == SessionFrameCategory.LIGHTS_JPEG || frame.category == SessionFrameCategory.CROPPED_JPEG) {
                         var cropMenu by remember(frame) { mutableStateOf(false) }
                         Box {
-                            TextButton(onClick = { if (cropEntry == null) onCrop() else cropMenu = true }) { Text("Обрезать") }
+                            TextButton(enabled = markingEnabled, onClick = { if (cropEntry == null) onCrop() else cropMenu = true }) { Text("Обрезать") }
                             DropdownMenu(cropMenu, { cropMenu = false }) {
                                 DropdownMenuItem(text = { Text("Обрезать заново") }, onClick = { cropMenu = false; onCrop() })
                                 DropdownMenuItem(text = { Text("Удалить обрезку") }, onClick = { cropMenu = false; onDeleteCrop() })
                             }
                         }
                     }
-                    IconButton(onClick = onNext, enabled = hasNext) {
+                    Text("${pager.currentPage + 1} / ${frames.size}", style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.testTag("session-frame-position"))
+                    IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+                        enabled = pager.currentPage < frames.lastIndex && !pager.isScrollInProgress) {
                         Icon(painterResource(R.drawable.ic_photo_back), "Следующий кадр", Modifier.rotate(180f))
                     }
                 }
