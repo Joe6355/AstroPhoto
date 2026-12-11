@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.BorderStroke
@@ -1057,53 +1058,61 @@ fun SessionDetailsScreen(
     val colors = MaterialTheme.colorScheme
     val count = if (checkInProgress) currentSummary.lightFrames else albumFrames.size
     val fileSize = formatFileSize(currentSummary.totalSizeBytes)
-    LazyColumn(
-        state = detailsListState,
-        modifier = Modifier.fillMaxSize().testTag("session-details-list").safeDrawingPadding(),
-        contentPadding = PaddingValues(bottom = 16.dp)
-    ) {
-        item {
-            AlbumHeader(currentSummary, albumFrames.firstOrNull(), count, fileSize, active,
-                onBack = onBack, onMenu = { panel = AlbumPanel.MENU })
-        }
-        item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-                managementStatus?.let {
-                    Text(it, color = if (it.startsWith("Сессия")) colors.primary else colors.error)
-                }
-                AlbumStrip(albumFrames, checkInProgress, onAll = {
-                    if (albumFrames.isEmpty()) showingFrames = true else panel = AlbumPanel.GRID
-                }, onFrame = ::openFrame)
-                Spacer(Modifier.height(20.dp))
-                val running = processingStates[session.folderName]?.takeIf { it.running }
-                if (running != null && panel != AlbumPanel.PROCESSING) {
-                    AstroProgressPanel("Идёт обработка", running.statusWithEta,
-                        if (running.total > 0) running.current.toFloat() / running.total else null,
-                        onCancel = {
-                            stacker.cancelProfileRegistration()
-                            SessionProcessingCoordinator.cancel(session.folderName)
-                        }, modifier = Modifier.testTag(AstroTestTags.ProcessingProgress))
-                } else {
-                    Button(onClick = {
-                        processingOpened = true
-                        panel = AlbumPanel.PROCESSING
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(16.dp), enabled = !busy) {
-                        Icon(painterResource(R.drawable.ic_album_layers), null, Modifier.size(21.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("Улучшить фото", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val viewportHeight = maxHeight
+        LazyColumn(
+            state = detailsListState,
+            modifier = Modifier.fillMaxSize().testTag("session-details-list"),
+            verticalArrangement = Arrangement.SpaceBetween,
+            contentPadding = PaddingValues(bottom = 8.dp)
+        ) {
+            item {
+                AlbumHeader(currentSummary, albumFrames.firstOrNull(), count, fileSize, active,
+                    onBack = onBack, onMenu = { panel = AlbumPanel.MENU })
+            }
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                    managementStatus?.let {
+                        Text(it, color = if (it.startsWith("Сессия")) colors.primary else colors.error)
                     }
+                    AlbumStrip(albumFrames, checkInProgress, viewportHeight, onAll = {
+                        if (albumFrames.isEmpty()) showingFrames = true else panel = AlbumPanel.GRID
+                    }, onFrame = ::openFrame)
                 }
-                Spacer(Modifier.height(7.dp))
-                if (count > 0) {
-                    AlbumAction(R.drawable.ic_album_scan, "Распознать объекты", "По всем кадрам · офлайн",
-                        enabled = !busy) { panel = AlbumPanel.SCAN }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                    Spacer(Modifier.height(14.dp))
+                    val running = processingStates[session.folderName]?.takeIf { it.running }
+                    if (running != null && panel != AlbumPanel.PROCESSING) {
+                        AstroProgressPanel("Идёт обработка", running.statusWithEta,
+                            if (running.total > 0) running.current.toFloat() / running.total else null,
+                            onCancel = {
+                                stacker.cancelProfileRegistration()
+                                SessionProcessingCoordinator.cancel(session.folderName)
+                            }, modifier = Modifier.testTag(AstroTestTags.ProcessingProgress))
+                    } else {
+                        Button(onClick = {
+                            processingOpened = true
+                            panel = AlbumPanel.PROCESSING
+                        }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            shape = RoundedCornerShape(16.dp), enabled = !busy) {
+                            Icon(painterResource(R.drawable.ic_album_layers), null, Modifier.size(21.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text("Улучшить фото", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    if (count > 0) {
+                        AlbumAction(R.drawable.ic_album_scan, "Распознать объекты", "По всем кадрам · офлайн",
+                            enabled = !busy) { panel = AlbumPanel.SCAN }
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
+                    }
+                    AlbumAction(R.drawable.ic_album_movie, "Создать таймлапс", "Видео из серии снимков",
+                        enabled = !busy) { panel = AlbumPanel.TIMELAPSE }
                     HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
+                    AlbumAction(R.drawable.ic_album_images, "Результаты обработки") { showingProcessedResults = true }
                 }
-                AlbumAction(R.drawable.ic_album_movie, "Создать таймлапс", "Видео из серии снимков",
-                    enabled = !busy) { panel = AlbumPanel.TIMELAPSE }
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
-                AlbumAction(R.drawable.ic_album_images, "Результаты обработки") { showingProcessedResults = true }
             }
         }
     }

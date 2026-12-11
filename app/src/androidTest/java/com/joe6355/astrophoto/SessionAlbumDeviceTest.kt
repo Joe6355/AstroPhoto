@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
@@ -26,14 +27,14 @@ class SessionAlbumDeviceTest {
     private val path = "Pictures/AstroPhoto/$folder/"
     private val session = SessionSummary(folder, name, path, 0, 6, 0, 0L, "")
 
-    private fun openAlbum() {
+    private fun openAlbum(count: Int = 6) {
         assumeTrue(Build.VERSION.SDK_INT >= 29)
         val sky = File.createTempFile("album-", ".jpg", context.cacheDir)
         val jpeg = try { makeStarField(context, sky); sky.readBytes() } finally { sky.delete() }
         val resolver = context.contentResolver
-        repeat(6) { i ->
+        repeat(count) { i ->
             val uri = checkNotNull(resolver.insert(processedImagesCollection(), ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "AstroSeries_20260805_035331_00${i + 1}.jpg")
+                put(MediaStore.Images.Media.DISPLAY_NAME, "AstroSeries_20260805_035331_${(i + 1).toString().padStart(3, '0')}.jpg")
                 put(MediaStore.Images.Media.RELATIVE_PATH, "${path}Lights/JPEG/")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -42,9 +43,9 @@ class SessionAlbumDeviceTest {
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
         }
         compose.setContent {
-            AstroPhotoTheme { SessionDetailsScreen(session, {}, {}, {}, {}, {}) }
+            AstroPhotoTheme { SessionDetailsScreen(session.copy(lightsJpeg = count), {}, {}, {}, {}, {}) }
         }
-        waitFor("Все 6")
+        waitFor("Все $count")
     }
 
     private fun waitFor(label: String) {
@@ -68,18 +69,21 @@ class SessionAlbumDeviceTest {
     }
 
     @Test fun thumbnailsAndGridOpenTheRightFrameAndReturnToTheirOrigin() {
-        openAlbum()
+        openAlbum(10)
         compose.onNodeWithText("5 августа 2026").assertIsDisplayed()
-        compose.onNodeWithText("+2").assertIsDisplayed()
+        val bounds = compose.onNodeWithTag("session-details-list").getUnclippedBoundsInRoot()
+        val more = if (bounds.bottom - bounds.top >= 696.dp) "+5" else "+8"
+        compose.onNodeWithText(more).assertIsDisplayed()
+        compose.onNodeWithTag("album-frame-0").assertWidthIsAtLeast(88.dp)
         compose.onNodeWithTag("album-frame-1").performClick()
-        waitFor("2 / 6")
+        waitFor("2 / 10")
         compose.onNodeWithTag("session-frame-pager").performTouchInput { swipeLeft() }
-        compose.onNodeWithTag("session-frame-position").assertTextEquals("3 / 6")
+        compose.onNodeWithTag("session-frame-position").assertTextEquals("3 / 10")
         compose.onNodeWithContentDescription("Назад").performClick()
-        compose.onNodeWithText("Все 6").performClick()
+        compose.onNodeWithText(more).performClick()
         compose.onNodeWithTag("album-grid").assertIsDisplayed()
-        compose.onNodeWithTag("album-frame-5").performClick()
-        waitFor("6 / 6")
+        compose.onNodeWithTag("album-frame-9").performClick()
+        waitFor("10 / 10")
         compose.onNodeWithContentDescription("Назад").performClick()
         compose.onNodeWithText("Отбор и обрезка").performClick()
         compose.onNodeWithText("Автоотбор JPEG").assertIsDisplayed()

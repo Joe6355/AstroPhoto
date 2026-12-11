@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDateTime
@@ -199,11 +200,14 @@ private fun AlbumImage(frame: SessionFrame, size: Int, modifier: Modifier) {
 }
 
 @Composable
-private fun AlbumThumbnail(frame: SessionFrame, index: Int, modifier: Modifier, remaining: Int = 0, onClick: () -> Unit) {
+private fun AlbumThumbnail(
+    frame: SessionFrame, index: Int, modifier: Modifier, remaining: Int = 0,
+    previewSize: Int = 240, onClick: () -> Unit
+) {
     val label = if (remaining > 0) "Ещё ${albumFrameCount(remaining)}" else "Кадр ${index + 1}, ${frame.fileName}"
-    Box(modifier.aspectRatio(.8f).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick)
+    Box(modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }.testTag("album-frame-$index"), contentAlignment = Alignment.Center) {
-        AlbumImage(frame, 240, Modifier.matchParentSize())
+        AlbumImage(frame, previewSize, Modifier.matchParentSize())
         if (remaining > 0) {
             Box(Modifier.matchParentSize().background(Color.Black.copy(.56f)))
             Text("+$remaining", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -215,10 +219,19 @@ private fun AlbumThumbnail(frame: SessionFrame, index: Int, modifier: Modifier, 
     }
 }
 
+// Keep the cover and the actions visible together when there is room. At a large
+// font scale or on a short screen the surrounding LazyColumn can still scroll.
+internal fun albumPreviewRows(viewportHeight: Dp, frameCount: Int): Int =
+    if (viewportHeight >= 696.dp && frameCount > 3) 2 else 1
+
+internal fun albumRemainingCount(frameCount: Int, slots: Int): Int =
+    if (frameCount > slots) frameCount - slots + 1 else 0
+
 @Composable
 internal fun AlbumStrip(
     frames: List<SessionFrame>,
     loading: Boolean,
+    viewportHeight: Dp,
     onAll: () -> Unit,
     onFrame: (SessionFrame) -> Unit
 ) {
@@ -235,14 +248,26 @@ internal fun AlbumStrip(
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             else Text("Основных кадров пока нет", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Row(Modifier.widthIn(max = 480.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                repeat(5) { index ->
-                    val frame = frames.getOrNull(index)
-                    if (frame == null) Spacer(Modifier.weight(1f))
-                    else {
-                        val more = if (index == 4 && frames.size > 5) frames.size - index else 0
-                        AlbumThumbnail(frame, index, Modifier.weight(1f), more) {
-                            if (more > 0) onAll() else onFrame(frame)
+            val rows = albumPreviewRows(viewportHeight, frames.size)
+            val columns = if (frames.size <= 2 || (rows == 2 && frames.size == 4)) 2 else 3
+            val slots = rows * columns
+            val gap = 7.dp
+            // Reserve the normal header, title, action rows and their padding.
+            val height = (viewportHeight - 512.dp).coerceIn(108.dp, if (rows == 2) 284.dp else 172.dp)
+            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().height(height),
+                verticalArrangement = Arrangement.spacedBy(gap)) {
+                repeat(rows) { row ->
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        repeat(columns) { column ->
+                            val index = row * columns + column
+                            val frame = frames.getOrNull(index)
+                            if (frame == null) Spacer(Modifier.weight(1f))
+                            else {
+                                val more = if (index == slots - 1) albumRemainingCount(frames.size, slots) else 0
+                                AlbumThumbnail(frame, index, Modifier.weight(1f).fillMaxHeight(), more, previewSize = 360) {
+                                    if (more > 0) onAll() else onFrame(frame)
+                                }
+                            }
                         }
                     }
                 }
@@ -257,7 +282,7 @@ internal fun ColumnScope.AlbumGrid(frames: List<SessionFrame>, onFrame: (Session
         modifier = Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 380.dp).testTag("album-grid"),
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         itemsIndexed(frames, key = { _, frame -> frame.key }) { index, frame ->
-            AlbumThumbnail(frame, index, Modifier) { onFrame(frame) }
+            AlbumThumbnail(frame, index, Modifier.aspectRatio(.8f)) { onFrame(frame) }
         }
     }
     AlbumAction(R.drawable.ic_album_sliders, "Отбор и обрезка", "Все категории и отметки", onClick = onManage)
