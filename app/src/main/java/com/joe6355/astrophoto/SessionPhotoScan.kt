@@ -1,6 +1,7 @@
 package com.joe6355.astrophoto
 
 import android.content.Context
+import android.view.View
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroSecondaryButton
@@ -36,6 +38,7 @@ internal data class SessionPhotoScanProgress(
     val unavailable: Int = 0
 ) {
     val checked: Int get() = indexed + alreadyIndexed + noObjects + unavailable
+    val completedWithReadableFrames: Boolean get() = checked == total && checked > unavailable
 
     fun after(result: PhotoIndexResult): SessionPhotoScanProgress = when (result) {
         PhotoIndexResult.INDEXED -> copy(indexed = indexed + 1)
@@ -90,28 +93,17 @@ private enum class ScanStatus(val title: String) {
 }
 
 @Composable
-internal fun SessionPhotoScanDialog(session: SessionSummary, onDismiss: () -> Unit) {
+internal fun SessionPhotoScanDialog(
+    session: SessionSummary,
+    onPrepareResultAd: () -> Unit = {},
+    onShowResultAd: (View) -> Unit = {},
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current.applicationContext
     var job by remember(session.folderName) { mutableStateOf<Job?>(null) }
     var status by remember(session.folderName) { mutableStateOf(ScanStatus.READY) }
     val scanProgress = remember(session.folderName) { MutableStateFlow<SessionPhotoScanProgress?>(null) }
     val progress by scanProgress.collectAsState()
-    if (status == ScanStatus.RUNNING || status == ScanStatus.STOPPING) LaunchedEffect(session.folderName) {
-        job = currentCoroutineContext().job
-        try {
-            scanSessionPhotos(context, session) { scanProgress.value = it }
-            status = ScanStatus.COMPLETE
-        } catch (cancelled: CancellationException) {
-            if (status == ScanStatus.STOPPING) status = ScanStatus.STOPPED
-            throw cancelled
-        } catch (_: OutOfMemoryError) {
-            status = ScanStatus.FAILED
-        } catch (_: Exception) {
-            status = ScanStatus.FAILED
-        } finally {
-            job = null
-        }
-    }
 
     fun stop() {
         if (status != ScanStatus.RUNNING) return
@@ -123,10 +115,34 @@ internal fun SessionPhotoScanDialog(session: SessionSummary, onDismiss: () -> Un
 
     val running = status == ScanStatus.RUNNING || status == ScanStatus.STOPPING
     SessionAlbumSheet(status.title, onDismiss, dismissible = !running) {
+        val sheetView = LocalView.current
+        if (running) LaunchedEffect(session.folderName) {
+            job = currentCoroutineContext().job
+            try {
+                scanSessionPhotos(context, session) { scanProgress.value = it }
+                currentCoroutineContext().ensureActive()
+                status = ScanStatus.COMPLETE
+            } catch (cancelled: CancellationException) {
+                if (status == ScanStatus.STOPPING) status = ScanStatus.STOPPED
+                throw cancelled
+            } catch (_: OutOfMemoryError) {
+                status = ScanStatus.FAILED
+            } catch (_: Exception) {
+                status = ScanStatus.FAILED
+            } finally {
+                job = null
+            }
+            if (status == ScanStatus.COMPLETE && scanProgress.value?.completedWithReadableFrames == true) {
+                onShowResultAd(sheetView)
+            }
+        }
         if (status == ScanStatus.READY) {
             Text("Проверим основные кадры на телефоне без интернета. Снимки, уже добавленные в журнал, пропустим.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            AstroPrimaryButton("Начать", { status = ScanStatus.RUNNING }, Modifier.fillMaxWidth())
+            AstroPrimaryButton("Начать", {
+                onPrepareResultAd()
+                status = ScanStatus.RUNNING
+            }, Modifier.fillMaxWidth())
             return@SessionAlbumSheet
         }
         val scan = progress

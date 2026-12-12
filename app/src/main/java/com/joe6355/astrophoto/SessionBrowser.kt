@@ -14,6 +14,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
+import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -72,6 +73,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -398,7 +403,8 @@ fun SessionsScreen(
     statusMessage: String? = null,
     onManageSession: (SessionSummary, SessionManagementAction) -> Unit,
     onOpenDetails: (SessionSummary) -> Unit,
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    nativeAdContent: (@Composable (Dp) -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val repository = remember { SessionBrowserRepository(context.applicationContext) }
@@ -542,13 +548,23 @@ fun SessionsScreen(
                     contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(AstroSpacing.Md)
                 ) {
-                    items(visibleSessions, key = { it.folderName }) { session ->
-                        SessionSummaryCard(
-                            session = session,
-                            active = session.folderName == activeFolder,
-                            onClick = { onOpenDetails(session) },
-                            onManage = { action -> onManageSession(session, action) }
-                        )
+                    itemsIndexed(visibleSessions, key = { _, session -> session.folderName }) { index, session ->
+                        // Keep session indexes stable when the SDK finishes loading during a scroll.
+                        val banner = if (index == 0) nativeAdContent else null
+                        val density = LocalDensity.current
+                        var cardHeight by remember { mutableStateOf(0.dp) }
+                        Column(verticalArrangement = Arrangement.spacedBy(AstroSpacing.Md)) {
+                            if (banner != null && cardHeight > 0.dp) banner(cardHeight)
+                            SessionSummaryCard(
+                                session = session,
+                                active = session.folderName == activeFolder,
+                                onClick = { onOpenDetails(session) },
+                                onManage = { action -> onManageSession(session, action) },
+                                modifier = if (index == 0) Modifier.onSizeChanged {
+                                    cardHeight = with(density) { it.height.toDp() }
+                                } else Modifier
+                            )
+                        }
                     }
                 }
             }
@@ -598,10 +614,11 @@ internal fun SessionSummaryCard(
     session: SessionSummary,
     active: Boolean,
     onClick: () -> Unit,
-    onManage: ((SessionManagementAction) -> Unit)? = null
+    onManage: ((SessionManagementAction) -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember(session.folderName) { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth()) {
     Card(
         modifier = Modifier.fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
@@ -683,7 +700,7 @@ fun SessionDetailsScreen(
     initialManagementAction: SessionManagementAction? = null,
     onManagementActionHandled: () -> Unit = {},
     onPrepareResultAd: () -> Unit = {},
-    onShowResultAd: () -> Unit = {}
+    onShowResultAd: (View) -> Unit = {}
 ) {
     val detailsListState = rememberLazyListState()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -962,7 +979,7 @@ fun SessionDetailsScreen(
         }
     }
 
-    fun startTimelapse() {
+    fun startTimelapse(sheetView: View) {
         if (timelapseInProgress) return
         timelapseInProgress = true
         timelapseStatus = null
@@ -985,18 +1002,18 @@ fun SessionDetailsScreen(
                     "Ошибка таймлапса: ${it.message ?: "неизвестная ошибка"}"
                 }
             )
-            if (result.isSuccess && !showingFrames && !showingProcessedResults &&
+            if (result.isSuccess && panel == AlbumPanel.TIMELAPSE && !showingFrames && !showingProcessedResults &&
                 !managementInProgress && !exportInProgress
             ) {
-                onShowResultAd()
+                onShowResultAd(sheetView)
             }
         }
     }
 
     LaunchedEffect(session.folderName) { onPrepareResultAd() }
 
-    LaunchedEffect(stackingInProgress) {
-        if (stackingInProgress) onPrepareResultAd()
+    LaunchedEffect(panel) {
+        if (panel == AlbumPanel.SCAN || panel == AlbumPanel.TIMELAPSE) onPrepareResultAd()
     }
 
     LaunchedEffect(
@@ -1034,15 +1051,9 @@ fun SessionDetailsScreen(
             session = currentSummary,
             initialEditorFileName = pendingEditorFileName,
             onBack = {
-                val completedNewProcessing = pendingEditorFileName != null
                 showingProcessedResults = false
                 pendingEditorFileName = null
                 checkRefreshKey++
-                if (completedNewProcessing && !timelapseInProgress && !exportInProgress &&
-                    !managementInProgress
-                ) {
-                    onShowResultAd()
-                }
             }
         )
         return
@@ -1181,8 +1192,12 @@ fun SessionDetailsScreen(
                 showingFrames = true
             })
         }
-        AlbumPanel.SCAN -> SessionPhotoScanDialog(currentSummary, onDismiss = closePanel)
+        AlbumPanel.SCAN -> SessionPhotoScanDialog(
+            currentSummary, onPrepareResultAd = onPrepareResultAd,
+            onShowResultAd = onShowResultAd, onDismiss = closePanel
+        )
         AlbumPanel.TIMELAPSE -> SessionAlbumSheet("Создать таймлапс", closePanel, dismissible = !timelapseInProgress) {
+            val sheetView = LocalView.current
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Частота кадров", Modifier.weight(1f))
                 Box {
@@ -1214,7 +1229,7 @@ fun SessionDetailsScreen(
                 }
             }
             timelapseStatus?.let { Text(it, color = if (it.startsWith("Ошибка")) colors.error else colors.primary) }
-            AstroPrimaryButton(if (timelapseInProgress) "Создание MP4…" else "Создать MP4", ::startTimelapse,
+            AstroPrimaryButton(if (timelapseInProgress) "Создание MP4…" else "Создать MP4", { startTimelapse(sheetView) },
                 modifier = Modifier.fillMaxWidth(), enabled = !busy && !checkInProgress && stackingFrameCount >= 2)
             lastTimelapseResult?.let { result ->
                 AstroSecondaryButton("Поделиться MP4", {

@@ -2,6 +2,7 @@ package com.joe6355.astrophoto.ads
 
 import android.os.SystemClock
 import android.util.Log
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,8 @@ internal class AstroAdsController(
 ) : DefaultLifecycleObserver {
     var nativeAd by mutableStateOf<NativeAd?>(null)
         private set
+    var sessionsAd by mutableStateOf<NativeAd?>(null)
+        private set
     var appOpenShowing by mutableStateOf(false)
         private set
     private var closed = false
@@ -48,6 +51,7 @@ internal class AstroAdsController(
     private var initializationRequested = false
     private var initialized = false
     private var nativeAllowed = false
+    private var nativeForSessions = false
     private var nativeRequested = false
     private var nativeLoader: NativeAdLoader? = null
     private var appOpenLoader: AppOpenAdLoader? = null
@@ -71,17 +75,27 @@ internal class AstroAdsController(
         appOpenLoader = null
     }
 
-    fun setNativeAllowed(allowed: Boolean) {
-        nativeAllowed = allowed
-        if (!allowed) {
-            val loader = nativeLoader
+    fun setNativeAllowed(allowed: Boolean, forSessions: Boolean = false) {
+        if (nativeForSessions != forSessions || !allowed) {
+            val pending = nativeLoader
             nativeLoader = null
-            if (nativeAd == null) nativeRequested = false
-            loader?.cancelLoading()
-        } else if (!closed) {
+            nativeRequested = false
+            pending?.cancelLoading()
+        }
+        nativeForSessions = forSessions
+        nativeAllowed = allowed
+        if (allowed && !closed) {
             initialize()
             loadNativeIfAllowed()
         }
+    }
+
+    private fun clearNativeAds() {
+        setNativeAllowed(false)
+        nativeAd?.setNativeAdEventListener(null)
+        nativeAd = null
+        sessionsAd?.setNativeAdEventListener(null)
+        sessionsAd = null
     }
 
     fun updateAdvertisingEnabled(enabled: Boolean) {
@@ -89,10 +103,7 @@ internal class AstroAdsController(
         advertisingEnabled = enabled
         if (!enabled) {
             finishStartup()
-            setNativeAllowed(false)
-            nativeRequested = false
-            nativeAd?.setNativeAdEventListener(null)
-            nativeAd = null
+            clearNativeAds()
             clearPreparedResultAd()
         }
     }
@@ -106,9 +117,10 @@ internal class AstroAdsController(
         loadResultAdIfRequested()
     }
 
-    fun showResultAdIfReady() {
+    fun showResultAdIfReady(source: View) {
         val ad = preparedResultAd ?: return
-        if (!canPresent() || !activity.hasWindowFocus() || !startupPolicy.finished ||
+        // A modal sheet owns its own focused window while the activity is resumed.
+        if (!canPresent() || !source.isAttachedToWindow || !source.hasWindowFocus() || !startupPolicy.finished ||
             appOpenShowing || showingResultAd != null
         ) return
         preparedResultAd = null
@@ -259,6 +271,8 @@ internal class AstroAdsController(
     private fun loadNativeIfAllowed() {
         if (closed || !initialized || !nativeAllowed || nativeRequested ||
             !startupPolicy.finished || appOpenShowing || !canPresent()) return
+        val forSessions = nativeForSessions
+        if ((if (forSessions) sessionsAd else nativeAd) != null) return
         nativeRequested = true
         val loader = NativeAdLoader(activity)
         nativeLoader = loader
@@ -279,7 +293,7 @@ internal class AstroAdsController(
                         override fun onAdClicked() = Unit
                         override fun onImpression(impressionData: ImpressionData?) { Log.d(TAG, "native_impression") }
                     })
-                    this@AstroAdsController.nativeAd = ad
+                    if (forSessions) sessionsAd = ad else this@AstroAdsController.nativeAd = ad
                     Log.d(TAG, "native_loaded")
                 }
 
@@ -287,7 +301,7 @@ internal class AstroAdsController(
                     if (nativeLoader !== loader) return
                     nativeLoader = null
                     Log.d(TAG, "native_load_failed:${error.code}")
-                    // Retry only when the home screen becomes eligible again.
+                    // Retry when this placement becomes eligible again.
                 }
             })
         } catch (_: Exception) {
@@ -308,9 +322,7 @@ internal class AstroAdsController(
         if (closed) return
         closed = true
         finishStartup()
-        setNativeAllowed(false)
-        nativeAd?.setNativeAdEventListener(null)
-        nativeAd = null
+        clearNativeAds()
         appOpenAd?.setAdEventListener(null)
         appOpenAd = null
         appOpenShowing = false

@@ -78,7 +78,16 @@ class SessionPhotoScanDeviceTest {
                     .filter { it.photo.relativePath == first.relativePath }
                 assertEquals(listOf(first.providerUri), partial.map { it.photo.providerUri })
             }
-            compose.setContent { AstroPhotoTheme { SessionPhotoScanDialog(session) {} } }
+            var resultAds = 0
+            compose.setContent {
+                AstroPhotoTheme {
+                    SessionPhotoScanDialog(session, onShowResultAd = { source ->
+                        assertTrue(source.isAttachedToWindow && source.hasWindowFocus())
+                        resultAds++
+                    }) {}
+                }
+            }
+            compose.runOnIdle { assertEquals(0, resultAds) }
             compose.onNodeWithText("Начать").performClick()
             compose.waitUntil(30_000) {
                 compose.onAllNodesWithText("Распознавание завершено").fetchSemanticsNodes().isNotEmpty()
@@ -87,6 +96,7 @@ class SessionPhotoScanDeviceTest {
             compose.onNodeWithText("Уже в журнале · 1").assertIsDisplayed()
             compose.onNodeWithText("Кадров с новыми объектами · 1").assertIsDisplayed()
             compose.onNodeWithText("Недоступные кадры · 1").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(1, resultAds) }
             runBlocking {
                 val found = PhotoFigureJournal.matches(context, PlannerTarget.M82, listOf(session))
                     .filter { it.photo.relativePath == first.relativePath }

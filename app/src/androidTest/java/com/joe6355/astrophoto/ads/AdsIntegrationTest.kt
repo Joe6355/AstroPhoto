@@ -13,6 +13,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,6 +27,7 @@ import com.joe6355.astrophoto.AstroUiTestActivity
 import com.joe6355.astrophoto.AstroHomeScreen
 import com.joe6355.astrophoto.BuildConfig
 import com.joe6355.astrophoto.CameraSettingsStore
+import com.joe6355.astrophoto.SessionsScreen
 import com.joe6355.astrophoto.ui.AstroTestTags
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
 import org.junit.After
@@ -108,6 +112,48 @@ class AdsIntegrationTest {
         compose.onNodeWithTag(AstroTestTags.HomeScreen).performScrollToNode(hasTestTag("home-native-ad"))
         compose.onNodeWithTag("home-native-ad").assertIsDisplayed()
         compose.runOnIdle { assertSame(original, card) }
+    }
+
+    @Test fun sessionsShowOneNativeCardAndRemoveItOnOptOut() {
+        compose.activity.runOnUiThread {
+            advertising = AstroAdsController(compose.activity, startupEligible = false).also {
+                it.startStartup()
+                it.finishStartup()
+                it.setNativeAllowed(true, forSessions = true)
+            }
+        }
+        var firstHeight = 0.dp
+        var card: NativeAdCardView? = null
+        compose.setContent {
+            val view = rememberNativeAdCard(advertising?.sessionsAd, compact = true)
+            card = view
+            AstroPhotoTheme {
+                SessionsScreen(onBack = {}, onManageSession = { _, _ -> }, onOpenDetails = {},
+                    nativeAdContent = view?.let { ad ->
+                        { height ->
+                            firstHeight = height
+                            HomeNativeAdCard(ad, sessionHeight = height)
+                        }
+                    })
+            }
+        }
+        compose.waitUntil(45_000) {
+            compose.onAllNodesWithTag("sessions-native-ad").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithTag("sessions-native-ad").assertCountEquals(1)
+        compose.onNodeWithTag("sessions-native-ad").assertIsDisplayed()
+        compose.runOnIdle {
+            val view = requireNotNull(card)
+            assertTrue(firstHeight > 0.dp)
+            assertTrue(view.bound)
+            val heightPx = with(compose.density) { firstHeight.roundToPx() }
+            assertTrue(view.height >= heightPx)
+            android.util.Log.d("AstroPhotoAds", "sessions_card_height=${view.height} first_session_height=$heightPx")
+        }
+        screenshot("sessions-ad")
+        compose.runOnIdle { advertising?.updateAdvertisingEnabled(false) }
+        compose.onAllNodesWithTag("sessions-native-ad").assertCountEquals(0)
+        compose.onNodeWithTag("sessions-list").assertIsDisplayed()
     }
 
     @Test fun demoAppOpenCanShowCloseAndCannotReplayAfterResume() {

@@ -156,12 +156,21 @@ private fun AstroPhotoApp(
     var cameraNavigationEnabled by remember { mutableStateOf(true) }
     val seriesState by SeriesCaptureCoordinator.state.collectAsState()
     val processingStates by SessionProcessingCoordinator.states.collectAsState()
+    val sessionsVisible = currentScreen == AppScreen.Sessions ||
+        (currentScreen == AppScreen.SessionDetails && selectedSession == null)
     val nativeAllowed = advertisingEnabled &&
-        currentScreen == AppScreen.Diagnostics && !showOnboarding && !showExitDialog &&
+        (currentScreen == AppScreen.Diagnostics || sessionsVisible) && !showOnboarding && !showExitDialog &&
         processingFailure == null && interruptedProcessing.isEmpty() && seriesState?.running != true &&
         processingStates.values.none { it.running }
-    LaunchedEffect(nativeAllowed) { advertising?.setNativeAllowed(nativeAllowed) }
+    LaunchedEffect(nativeAllowed, sessionsVisible) {
+        advertising?.setNativeAllowed(nativeAllowed, forSessions = sessionsVisible)
+    }
     val nativeAdView = rememberNativeAdCard(advertising?.nativeAd)
+    val sessionsAdView = rememberNativeAdCard(advertising?.sessionsAd, compact = true)
+    val sessionsAdContent: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? =
+        if (nativeAllowed && sessionsVisible && sessionsAdView != null) {
+            { height -> HomeNativeAdCard(sessionsAdView, sessionHeight = height) }
+        } else null
     LaunchedEffect(currentScreen) {
         if (currentScreen == AppScreen.Diagnostics) {
             recentSession = try {
@@ -357,6 +366,7 @@ private fun AstroPhotoApp(
                 AppScreen.Sessions -> screenState.SaveableStateProvider("sessions") {
                     SessionsScreen(
                         listState = sessionsListState,
+                        nativeAdContent = sessionsAdContent,
                         onBack = { navigateBack() },
                         statusMessage = sessionManagerMessage,
                         onManageSession = { session, action ->
@@ -394,17 +404,18 @@ private fun AstroPhotoApp(
                             navigateTo(AppScreen.Help)
                         },
                         onPrepareResultAd = { advertising?.prepareResultAd() },
-                        onShowResultAd = {
+                        onShowResultAd = { source ->
                             if (currentScreen == AppScreen.SessionDetails && !showExitDialog &&
                                 processingFailure == null && interruptedProcessing.isEmpty()
                             ) {
-                                advertising?.showResultAdIfReady()
+                                advertising?.showResultAdIfReady(source)
                             }
                         }
                     )
                 } ?: run {
                     SessionsScreen(
                         listState = sessionsListState,
+                        nativeAdContent = sessionsAdContent,
                         onBack = { navigateBack() },
                         statusMessage = sessionManagerMessage,
                         onManageSession = { session, action ->

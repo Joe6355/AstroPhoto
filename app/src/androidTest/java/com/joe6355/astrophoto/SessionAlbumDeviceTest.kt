@@ -14,6 +14,8 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,6 +28,7 @@ class SessionAlbumDeviceTest {
     private val folder = "Session_20260805_035331_$name"
     private val path = "Pictures/AstroPhoto/$folder/"
     private val session = SessionSummary(folder, name, path, 0, 6, 0, 0L, "")
+    private var resultAds = 0
 
     private fun openAlbum(count: Int = 6) {
         assumeTrue(Build.VERSION.SDK_INT >= 29)
@@ -43,7 +46,13 @@ class SessionAlbumDeviceTest {
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
         }
         compose.setContent {
-            AstroPhotoTheme { SessionDetailsScreen(session.copy(lightsJpeg = count), {}, {}, {}, {}, {}) }
+            AstroPhotoTheme {
+                SessionDetailsScreen(session.copy(lightsJpeg = count), {}, {}, {}, {}, {},
+                    onShowResultAd = { source ->
+                        assertTrue(source.isAttachedToWindow && source.hasWindowFocus())
+                        resultAds++
+                    })
+            }
         }
         waitFor("Все $count")
     }
@@ -91,19 +100,43 @@ class SessionAlbumDeviceTest {
         compose.onNodeWithTag("session-details-list").assertIsDisplayed()
     }
 
+    @Test fun onlyCompletedScanRequestsAnAdOnce() {
+        openAlbum()
+        compose.onNodeWithText("Распознать объекты").performClick()
+        compose.onNodeWithText("Начать").performClick()
+        waitFor("Остановить")
+        compose.onNodeWithText("Остановить").performClick()
+        waitFor("Распознавание остановлено")
+        compose.onNodeWithText("Готово").performClick()
+        compose.runOnIdle { assertEquals(0, resultAds) }
+        compose.onNodeWithText("Распознать объекты").performClick()
+        compose.onNodeWithText("Начать").performClick()
+        waitFor("Распознавание завершено")
+        compose.onNodeWithText("Проверено 6 из 6").assertIsDisplayed()
+        compose.onNodeWithText("Готово").performClick()
+        compose.runOnIdle { assertEquals(1, resultAds) }
+    }
+
     @Test fun albumSheetsCreateVideoAndArchive() {
         openAlbum()
+        compose.runOnIdle { assertEquals(0, resultAds) }
         compose.onNodeWithText("Создать таймлапс").performClick()
         compose.onNodeWithText("5 кадр/с", substring = true).performClick()
         compose.onNodeWithText("2 кадр/с").performClick()
         compose.onNodeWithText("6 кадров · ≈ 3 с · без брака").assertIsDisplayed()
         compose.onNodeWithText("Создать MP4").performClick()
         waitFor("Поделиться MP4")
+        compose.runOnIdle { assertEquals(1, resultAds) }
         compose.onNodeWithContentDescription("Закрыть").performClick()
+        compose.onNodeWithText("Создать таймлапс").performClick()
+        compose.onNodeWithText("Поделиться MP4").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Закрыть").performClick()
+        compose.runOnIdle { assertEquals(1, resultAds) }
         compose.onNodeWithContentDescription("Меню сессии").performClick()
         compose.onNodeWithText("Экспорт ZIP").performClick()
         compose.onNodeWithText("Создать архив").performClick()
         waitFor("Поделиться ZIP")
+        compose.runOnIdle { assertEquals(1, resultAds) }
         compose.onNodeWithContentDescription("Закрыть").performClick()
         compose.onNodeWithText("Результаты обработки").performClick()
         waitFor("Результатов пока нет")
@@ -118,6 +151,11 @@ class SessionAlbumDeviceTest {
         compose.onNodeWithText("OFF").performScrollTo().performClick()
         compose.onNodeWithText("Сложить JPEG").performScrollTo().performClick()
         waitFor("Редактор")
+        pressBack()
+        waitFor("Результаты обработки")
+        pressBack()
+        waitFor("Все 6")
+        compose.runOnIdle { assertEquals(0, resultAds) }
     }
 
     @Test fun emptySessionOffersManagementButCannotStartVideoOrScan() {

@@ -47,12 +47,12 @@ android {
             .getOrElse("com.joe6355.astrophoto")
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "0.10.20"
+        versionCode = 32
+        versionName = "0.10.21"
 
         buildConfigField("String", "YAN_NATIVE_UNIT_ID", "\"R-M-20351551-1\"")
         buildConfigField("String", "YAN_APP_OPEN_UNIT_ID", "\"R-M-20351551-2\"")
-        buildConfigField("String", "YAN_RESULT_UNIT_ID", "\"\"")
+        buildConfigField("String", "YAN_RESULT_UNIT_ID", "\"R-M-20351551-3\"")
 
         manifestPlaceholders["astrophotoAppLabel"] = providers
             .gradleProperty("astrophoto.installAppLabel").getOrElse("@string/app_name")

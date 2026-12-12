@@ -211,7 +211,7 @@ fun AppSettingsScreen(
                         modifier = Modifier.fillMaxWidth())
                     AstroSettingRow(
                         title = "Неперсонализированная реклама",
-                        description = "Объявления Яндекса при запуске и на главной",
+                        description = "Объявления Яндекса при запуске, на главной, в съёмках и после завершения задач",
                         checked = advertisingEnabled,
                         onCheckedChange = { advertisingSaveFailed = !onAdvertisingEnabledChanged(it) },
                         modifier = Modifier.testTag("settings-advertising")
