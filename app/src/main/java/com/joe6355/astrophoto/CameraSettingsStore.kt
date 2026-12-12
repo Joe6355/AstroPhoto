@@ -181,11 +181,23 @@ class CameraSettingsStore(context: Context) {
 
     fun setOnboardingSeen(seen: Boolean) {
         preferences.edit {
-                putBoolean("onboarding_seen", seen)
-            }
+            putBoolean("onboarding_seen", seen)
+            // A new installation already introduces these features in onboarding.
+            if (seen) putInt(WHATS_NEW_SEEN, WHATS_NEW_REVISION)
+        }
+    }
+
+    internal fun hasPendingWhatsNew(): Boolean =
+        isOnboardingSeen() && preferences.getInt(WHATS_NEW_SEEN, 0) < WHATS_NEW_REVISION
+
+    internal fun markWhatsNewSeen() {
+        preferences.edit { putInt(WHATS_NEW_SEEN, WHATS_NEW_REVISION) }
     }
 
     companion object {
+        // Bump only for a new set of highlights, not for every patch.
+        private const val WHATS_NEW_REVISION = 33
+        private const val WHATS_NEW_SEEN = "whats_new_seen"
         private const val ADVERTISING_ENABLED = "advertising_enabled"
         const val DEFAULT_JPEG_QUALITY = 100
         val JPEG_QUALITY_VALUES = setOf(85, 92, 100)

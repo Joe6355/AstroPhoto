@@ -47,6 +47,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -86,14 +87,17 @@ class MainActivity : ComponentActivity() {
         val interruptedProcessing = ProcessingRecoveryStore(this).pendingInterrupted()
             .filterNot { it.sessionFolder == previousProcessingFailure?.sessionFolder }
         val coldStart = AstroAdProcess.session.claimColdStart(savedInstanceState != null)
+        val settings = CameraSettingsStore(this)
+        val whatsNewPending = settings.hasPendingWhatsNew()
         val advertising = AstroAdsController(this,
             startupEligible = coldStart && intent.action == Intent.ACTION_MAIN &&
                 intent.hasCategory(Intent.CATEGORY_LAUNCHER) && hasCameraPermission() &&
-                CameraSettingsStore(this).isOnboardingSeen() && previousProcessingFailure == null &&
+                settings.isOnboardingSeen() && !whatsNewPending && previousProcessingFailure == null &&
                 interruptedProcessing.isEmpty())
         setContent {
             AstroPhotoTheme(darkTheme = true, dynamicColor = false) {
                 AstroPhotoApp(
+                    whatsNewPending = whatsNewPending,
                     initialProcessingFailure = previousProcessingFailure,
                     initialInterruptedProcessing = interruptedProcessing,
                     advertising = advertising
@@ -105,6 +109,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AstroPhotoApp(
+    whatsNewPending: Boolean,
     initialProcessingFailure: ProcessingFailureSummary? = null,
     initialInterruptedProcessing: List<InterruptedSessionProcessing> = emptyList(),
     advertising: AstroAdsController? = null
@@ -138,6 +143,7 @@ private fun AstroPhotoApp(
     var showOnboarding by remember {
         mutableStateOf(!appSettingsStore.isOnboardingSeen())
     }
+    var pendingHighlights by rememberSaveable { mutableStateOf(whatsNewPending) }
     val navigation = remember { AppNavigationController() }
     val screenState = rememberSaveableStateHolder()
     val plannerPlaces = remember(context) { PlannerPlaceStore(context) }
@@ -158,8 +164,11 @@ private fun AstroPhotoApp(
     val processingStates by SessionProcessingCoordinator.states.collectAsState()
     val sessionsVisible = currentScreen == AppScreen.Sessions ||
         (currentScreen == AppScreen.SessionDetails && selectedSession == null)
+    val showWhatsNew = pendingHighlights && currentScreen == AppScreen.Diagnostics &&
+        !showOnboarding && !showExitDialog && processingFailure == null && interruptedProcessing.isEmpty() &&
+        seriesState?.running != true && processingStates.values.none { it.running }
     val nativeAllowed = advertisingEnabled &&
-        (currentScreen == AppScreen.Diagnostics || sessionsVisible) && !showOnboarding && !showExitDialog &&
+        (currentScreen == AppScreen.Diagnostics || sessionsVisible) && !showOnboarding && !showWhatsNew && !showExitDialog &&
         processingFailure == null && interruptedProcessing.isEmpty() && seriesState?.running != true &&
         processingStates.values.none { it.running }
     LaunchedEffect(nativeAllowed, sessionsVisible) {
@@ -266,13 +275,14 @@ private fun AstroPhotoApp(
     BackHandler(
         enabled = (currentScreen != AppScreen.Camera || !cameraPermissionGranted) &&
             !showOnboarding &&
+            !showWhatsNew &&
             !showExitDialog
     ) {
         navigateBack()
     }
 
-    LaunchedEffect(cameraPermissionGranted) {
-        if (!cameraPermissionGranted && !initialRequestSent) {
+    LaunchedEffect(cameraPermissionGranted, showWhatsNew) {
+        if (!cameraPermissionGranted && !initialRequestSent && !showWhatsNew) {
             initialRequestSent = true
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
@@ -529,6 +539,10 @@ private fun AstroPhotoApp(
                 showOnboarding = false
             }
         )
+    }
+    if (showWhatsNew) {
+        LaunchedEffect(Unit) { appSettingsStore.markWhatsNewSeen() }
+        WhatsNewSheet(onDismiss = { pendingHighlights = false })
     }
     if (showExitDialog) {
         AlertDialog(
