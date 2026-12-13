@@ -2037,15 +2037,13 @@ class JpegStacker internal constructor(
         targetWidth: Int,
         targetHeight: Int
     ): Bitmap? {
-        val dimensions = readDimensions(frame) ?: return null
-        var sampleSize = 1
-        while (
-            dimensions.first / (sampleSize * 2) >= targetWidth &&
-            dimensions.second / (sampleSize * 2) >= targetHeight
-        ) {
-            sampleSize *= 2
-        }
-        val decoded = decodeOrientedJpeg({ openFrame(frame) }, sampleSize) ?: return null
+        val decoded = decodeSampledOrientedJpeg({ openFrame(frame) }) { header ->
+            var sample = 1
+            while (header.width / (sample * 2) >= targetWidth && header.height / (sample * 2) >= targetHeight) {
+                sample *= 2
+            }
+            sample
+        } ?: return null
         if (decoded.width == targetWidth && decoded.height == targetHeight) {
             return decoded
         }

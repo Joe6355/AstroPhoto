@@ -3,11 +3,11 @@ package com.joe6355.astrophoto
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
+import com.joe6355.astrophoto.ui.AstroTextButton
 
 @Composable
 internal fun CaptureStorageWarningDialog(
@@ -28,7 +28,7 @@ internal fun CaptureStorageWarningDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState())
             )
         },
-        confirmButton = { Button(onClick = onConfirm) { Text("Начать всё равно") } },
-        dismissButton = { TextButton(onClick = onDismissRequest) { Text("Отмена") } }
+        confirmButton = { AstroPrimaryButton(onClick = onConfirm) { Text("Начать всё равно") } },
+        dismissButton = { AstroTextButton(onClick = onDismissRequest) { Text("Отмена") } }
     )
 }

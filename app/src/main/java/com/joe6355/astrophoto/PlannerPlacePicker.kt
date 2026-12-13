@@ -127,6 +127,6 @@ private fun ManualPlaceDialog(current: PlannerPlace?, dismiss: () -> Unit, selec
             OutlinedTextField(latitude, { latitude = it }, label = { Text("Широта от −90 до 90") }, singleLine = true)
             OutlinedTextField(longitude, { longitude = it }, label = { Text("Долгота от −180 до 180") }, singleLine = true)
         }
-    }, confirmButton = { TextButton(onClick = { place?.let(select) }, enabled = place != null) { Text("Выбрать точку") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Назад") } })
+    }, confirmButton = { AstroTextButton(onClick = { place?.let(select) }, enabled = place != null) { Text("Выбрать точку") } },
+        dismissButton = { AstroTextButton(onClick = dismiss) { Text("Назад") } })
 }

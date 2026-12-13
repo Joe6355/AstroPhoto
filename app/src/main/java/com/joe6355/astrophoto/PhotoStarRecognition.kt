@@ -15,11 +15,14 @@ private const val PHOTO_STAR_TIMEOUT_MS = 16_000L
 internal class PhotoStarRecognizer(assets: AssetManager) {
     private val matcher by lazy { openPhotoStarMatcher(assets) }
 
-    suspend fun recognize(source: PhotoRegionSource): PhotoStarSolution? =
+    suspend fun recognize(source: PhotoRegionSource, overview: Bitmap? = null): PhotoStarSolution? =
         withTimeoutOrNull(PHOTO_STAR_TIMEOUT_MS) {
             val image = withContext(Dispatchers.IO) {
-                val bitmap = source.overview().bitmap
-                try { bitmap.toArgbPixelImage() } finally { bitmap.recycle() }
+                // A viewer already owns the same overview and continues drawing it.
+                if (overview != null) overview.toArgbPixelImage() else {
+                    val bitmap = source.overview().bitmap
+                    try { bitmap.toArgbPixelImage() } finally { bitmap.recycle() }
+                }
             }
             withContext(Dispatchers.Default) {
                 val task = currentCoroutineContext()

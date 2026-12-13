@@ -1,8 +1,6 @@
 package com.joe6355.astrophoto
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -19,19 +17,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,14 +33,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroScaffold
 import com.joe6355.astrophoto.ui.AstroInfoRow
 import com.joe6355.astrophoto.ui.AstroSecondaryButton
 import com.joe6355.astrophoto.ui.AstroSpacing
 import com.joe6355.astrophoto.ui.AstroTextButton
-import com.joe6355.astrophoto.ui.theme.AstroColors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun AboutScreen(
@@ -114,7 +105,7 @@ fun AboutScreen(
                 PermissionLine("Сохранение файлов", storageAvailable)
                 PermissionLine("Вибрация", vibrationAvailable)
                 if (!cameraPermissionGranted) {
-                    Button(
+                    AstroPrimaryButton(
                         onClick = onRequestCameraPermission,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -209,7 +200,7 @@ private fun AboutCard(
 private fun PermissionLine(label: String, available: Boolean) {
     Text(
         text = "$label: ${if (available) "доступно" else "не доступно"}",
-        color = if (available) AstroColors.Success else AstroColors.Error
+        color = if (available) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
     )
 }
 

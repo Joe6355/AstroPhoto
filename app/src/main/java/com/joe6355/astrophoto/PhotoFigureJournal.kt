@@ -23,6 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalFocusManager
+import com.joe6355.astrophoto.ui.AstroChevron
+import com.joe6355.astrophoto.ui.AstroTextButton
 import com.joe6355.astrophoto.ui.AstroTopBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,26 +60,33 @@ internal fun photoFigureSessionFolder(photo: ImageSourceReference): String? {
 }
 
 internal object PhotoFigureJournal {
+    // Positions refer to the pinned HYG 4.1 catalogue in brightness order.
+    private const val STAR_INDEX = "hyg41"
     private val changes = MutableStateFlow(0L)
     val revision = changes.asStateFlow()
 
     private fun preferences(context: Context) = context.getSharedPreferences("astrophoto_photo_figures", Context.MODE_PRIVATE)
 
-    fun isIndexed(context: Context, resolvedPhoto: ImageSourceReference): Boolean =
-        resolvedPhoto.journalKey()?.let(preferences(context)::contains) == true
+    fun isIndexed(context: Context, resolvedPhoto: ImageSourceReference): Boolean {
+        val key = resolvedPhoto.journalKey() ?: return false
+        val json = preferences(context).getString(key, null) ?: return false
+        return runCatching { JSONObject(json).has(STAR_INDEX) }.getOrDefault(false)
+    }
 
     fun recordRecognition(context: Context, photo: ImageSourceReference, solution: PhotoStarSolution): PhotoIndexResult {
         val figures = solution.figures.mapTo(mutableSetOf()) { it.name }
         val targets = solution.namedStars + solution.objects.map { it.target }
-        if (figures.isEmpty() && targets.isEmpty()) return PhotoIndexResult.NO_OBJECTS
-        return if (record(context, photo, figures, targets)) PhotoIndexResult.INDEXED else PhotoIndexResult.UNAVAILABLE
+        val indices = solution.labels.map { it.catalogueIndex }
+        if (figures.isEmpty() && targets.isEmpty() && indices.isEmpty()) return PhotoIndexResult.NO_OBJECTS
+        return if (record(context, photo, figures, targets, indices)) PhotoIndexResult.INDEXED else PhotoIndexResult.UNAVAILABLE
     }
 
-    fun record(context: Context, photo: ImageSourceReference, figures: Set<String>, targets: Set<PlannerTarget> = emptySet()): Boolean {
+    fun record(context: Context, photo: ImageSourceReference, figures: Set<String>, targets: Set<PlannerTarget> = emptySet(),
+               starIndices: List<Int> = emptyList()): Boolean {
         val reference = resolve(context, photo) ?: return false
         val key = reference.journalKey() ?: return false
         val prefs = preferences(context)
-        if (figures.isEmpty() && targets.isEmpty()) {
+        if (figures.isEmpty() && targets.isEmpty() && starIndices.isEmpty()) {
             if (prefs.contains(key)) {
                 prefs.edit().remove(key).apply()
                 changes.update { it + 1 }
@@ -97,6 +106,7 @@ internal object PhotoFigureJournal {
             put("file", reference.legacyFilePath)
             put("figures", JSONArray(figures.sorted()))
             put("targets", JSONArray(targets.map { it.name }.sorted()))
+            put(STAR_INDEX, JSONArray(starIndices.sorted()))
         }.toString()
         if (prefs.getString(key, null) != json) {
             prefs.edit().putString(key, json).apply()
@@ -105,9 +115,13 @@ internal object PhotoFigureJournal {
         return true
     }
 
-    fun entries(context: Context): List<PhotoFigureEntry> = preferences(context).all.values.mapNotNull { value ->
+    fun entries(context: Context, requiredStar: Int? = null): List<PhotoFigureEntry> = preferences(context).all.values.mapNotNull { value ->
         runCatching {
             val item = JSONObject(value as String)
+            if (requiredStar != null) {
+                val stars = item.optJSONArray(STAR_INDEX) ?: return@mapNotNull null
+                if ((0 until stars.length()).none { stars.optInt(it, -1) == requiredStar }) return@mapNotNull null
+            }
             val names = item.getJSONArray("figures")
             val targets = item.optJSONArray("targets") ?: JSONArray()
             PhotoFigureEntry(ImageSourceReference(item.getString("name"),
@@ -118,14 +132,32 @@ internal object PhotoFigureJournal {
         }.getOrNull()
     }
 
-    suspend fun matches(context: Context, target: PlannerTarget, sessions: List<SessionSummary>,
-                        indexed: List<PhotoFigureEntry>? = null): List<PhotoJournalMatch> = withContext(Dispatchers.IO) {
+    private fun recognised(context: Context, indexed: List<PhotoFigureEntry>, target: PlannerTarget?,
+                           sessions: List<SessionSummary>): List<PhotoJournalMatch> {
         val byFolder = sessions.associateBy { it.folderName }
-        val measured = (indexed ?: entries(context)).asSequence().filter { target in it.catalogueMatches }
+        return indexed.asSequence().filter { target == null || target in it.catalogueMatches }
             .mapNotNull { resolve(context, it.photo) }.map { photo ->
                 val folder = photoFigureSessionFolder(photo)
                 PhotoJournalMatch(photo, byFolder[folder]?.sessionName ?: folder)
             }.toList()
+    }
+
+    suspend fun otherPhotos(context: Context, marker: PhotoMarker, current: ImageSourceReference,
+                            sessions: List<SessionSummary>): List<PhotoJournalMatch> = withContext(Dispatchers.IO) {
+        val reference = resolve(context, current) ?: current
+        // Earlier journal entries already identify planner targets. A shooting intention alone
+        // is not evidence that the object was in the frame.
+        val index = (marker as? PhotoStarLabel)?.takeIf { it.target == null }?.catalogueIndex
+        recognised(context, entries(context, index), marker.target, sessions)
+            .filterNot { it.key == reference.journalKey() ||
+                reference.providerUri != null && it.photo.providerUri == reference.providerUri ||
+                reference.legacyFilePath != null && it.photo.legacyFilePath == reference.legacyFilePath }
+            .distinctBy { it.key }.sortedByDescending { it.photo.displayName }
+    }
+
+    suspend fun matches(context: Context, target: PlannerTarget, sessions: List<SessionSummary>,
+                        indexed: List<PhotoFigureEntry>? = null): List<PhotoJournalMatch> = withContext(Dispatchers.IO) {
+        val measured = recognised(context, indexed ?: entries(context), target, sessions)
         val repository = SessionFramesRepository(context)
         val tagged = sessions.filter { it.lightFrames > 0 && it.skyTarget == target }.flatMap { session ->
             repository.loadFrames(session).filter { it.category == SessionFrameCategory.LIGHTS_JPEG }.map { frame ->
@@ -227,12 +259,12 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (
                 if (selected == null) {
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("photo-journal-search"),
                         singleLine = true, shape = MaterialTheme.shapes.large, label = { Text("Название объекта или M38") },
-                        trailingIcon = if (query.isBlank()) null else ({ TextButton(onClick = { query = "" }) { Text("Очистить") } }))
+                        trailingIcon = if (query.isBlank()) null else ({ AstroTextButton(onClick = { query = "" }) { Text("Очистить") } }))
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box {
                             AssistChip(onClick = { focus.clearFocus(); pickingType = true },
-                                label = { Text(category?.plural ?: "Все типы") }, trailingIcon = { Text("▾") })
+                                label = { Text(category?.plural ?: "Все типы") }, trailingIcon = { AstroChevron(angle = 90f) })
                             DropdownMenu(pickingType, { pickingType = false }) {
                                 DropdownMenuItem(text = { Text("Все типы") }, onClick = { category = null; pickingType = false })
                                 JournalCategory.entries.forEach { type ->
@@ -248,7 +280,7 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (
                     entries == null || sessions == null || selected != null && matches == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     selected == null && targets.isEmpty() -> {
                         Text("По этим фильтрам ничего не найдено", Modifier.padding(top = 24.dp))
-                        TextButton(onClick = { query = ""; category = null; onlyAvailable = false }) { Text("Сбросить фильтры") }
+                        AstroTextButton(onClick = { query = ""; category = null; onlyAvailable = false }) { Text("Сбросить фильтры") }
                     }
                     selected != null && matches.orEmpty().isEmpty() -> Text(if (selected.body == null)
                         "Кадров пока нет. Откройте JPEG и нажмите «Звёзды»." else
@@ -270,7 +302,7 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (
                                         Text(if (target in available) type.singular + " · Есть кадры" else type.singular,
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                                    AstroChevron()
                                 }
                             }
                         }

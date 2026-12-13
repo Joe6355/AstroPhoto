@@ -9,19 +9,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,12 +27,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.joe6355.astrophoto.ui.AstroChevron
+import com.joe6355.astrophoto.ui.animateSectionSize
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroScaffold
 import com.joe6355.astrophoto.ui.AstroSpacing
-import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.AstroTextButton
+import com.joe6355.astrophoto.ui.screenEntrance
 
 enum class HelpTopic {
     QUICK_START,
@@ -89,6 +89,8 @@ val ASTROPHOTO_HELP_SECTIONS = listOf(
         "В «Съёмки» нажмите «Открыть JPEG», выберите снимок и включите «Звёзды». " +
             "Чтобы проверить сразу все основные JPEG, откройте сессию и нажмите «Распознать объекты» → «Начать». " +
             "После распознавания нажмите «Слои», чтобы отдельно включить имена звёзд, линии созвездий или объекты дальнего космоса. " +
+            "Коснитесь подписи звезды или ромба объекта, чтобы узнать о нём, открыть карту или найти другие свои кадры. " +
+            "Для поиска по всем звёздам в старой сессии ещё раз нажмите «Распознать объекты». " +
             "Чтобы найти распознанный кадр, откройте «Съёмки → По объекту» и введите название или номер, например M38. " +
             "В «Все типы» выберите тип объекта. Включите «С кадрами», чтобы видеть цели из вашего архива. " +
             "Распознавание и поиск работают без интернета."
@@ -207,7 +209,9 @@ val ASTROPHOTO_HELP_SECTIONS = listOf(
         "Кадр тёмный — увеличьте ISO или выдержку; пересвечен — уменьшите их. " +
             "Смаз — проверьте штатив и фокус. Недоступны ручные значения — " +
             "откройте диагностику камеры. При нехватке места остановите серию, " +
-            "экспортируйте нужные сессии и только затем удаляйте лишние данные."
+            "экспортируйте нужные сессии и только затем удаляйте лишние данные.\n\n" +
+            "Чтобы отключить анимацию экранов, панелей и фона, откройте «Настройки» → " +
+            "«Интерфейс» и выключите «Плавные переходы»."
     )
 )
 
@@ -261,7 +265,8 @@ fun HelpScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
+                    .animateSectionSize()
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                         expandedTopic = if (expanded) null else section.topic
                     },
                 colors = CardDefaults.cardColors(
@@ -276,17 +281,18 @@ fun HelpScreen(
                     ) {
                         Text(
                             text = section.title,
+                            modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Text(if (expanded) "˅" else "˄")
+                        AstroChevron(Modifier.padding(start = 8.dp), angle = if (expanded) -90f else 90f)
                     }
                     if (expanded) {
                         Text(
                             text = section.text,
                             modifier = Modifier.padding(top = 10.dp),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = AstroColors.TextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -296,7 +302,7 @@ fun HelpScreen(
             item {
                 Text(
                     text = "По вашему запросу ничего не найдено.",
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -325,7 +331,7 @@ fun HelpTopicDialog(
             }
         },
         confirmButton = {
-            Button(
+            AstroPrimaryButton(
                 onClick = {
                     onDismiss()
                     onOpenHelp(topic)
@@ -336,7 +342,7 @@ fun HelpTopicDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AstroTextButton(onClick = onDismiss) {
                 Text("Закрыть")
             }
         }
@@ -375,16 +381,17 @@ fun OnboardingDialog(
         onDismissRequest = {},
         title = { Text(current.first) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).screenEntrance(page),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(current.second)
                 Text(
                     text = "${page + 1} из ${ASTROPHOTO_ONBOARDING_PAGES.size}",
-                color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         confirmButton = {
-            Button(
+            AstroPrimaryButton(
                 onClick = {
                     if (page == ASTROPHOTO_ONBOARDING_PAGES.lastIndex) {
                         onFinished()
@@ -403,7 +410,7 @@ fun OnboardingDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onFinished) {
+            AstroTextButton(onClick = onFinished) {
                 Text("Пропустить")
             }
         }

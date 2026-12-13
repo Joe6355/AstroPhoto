@@ -46,7 +46,6 @@ import com.joe6355.astrophoto.ui.AstroSecondaryButton
 import com.joe6355.astrophoto.ui.AstroSpacing
 import com.joe6355.astrophoto.ui.AstroTestTags
 import com.joe6355.astrophoto.ui.AstroTopBar
-import com.joe6355.astrophoto.ui.theme.AstroColors
 import kotlinx.coroutines.launch
 
 internal enum class CropDismissAction {
@@ -157,6 +156,7 @@ fun CropEditorDialog(
                     val visibleHandleRadiusPx = with(density) { 6.dp.toPx() }
                     val currentCrop by rememberUpdatedState(crop)
                     val cropColor = MaterialTheme.colorScheme.secondary
+                    val handleColor = MaterialTheme.colorScheme.onSecondary
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -215,7 +215,7 @@ fun CropEditorDialog(
                                     center = Offset(point.x, point.y)
                                 )
                                 drawCircle(
-                                    color = AstroColors.OnSecondary,
+                                    color = handleColor,
                                     radius = visibleHandleRadiusPx / 2.4f,
                                     center = Offset(point.x, point.y)
                                 )

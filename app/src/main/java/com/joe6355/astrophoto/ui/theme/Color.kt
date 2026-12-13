@@ -1,6 +1,8 @@
 package com.joe6355.astrophoto.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 object AstroColors {
     val LightBackground = Color(0xFFEDF4F5)
@@ -74,3 +76,21 @@ object AstroColors {
 }
 
 const val ASTRO_DESIGN_SYSTEM_NAME = "AstroPhoto Orbit Depth"
+
+internal val ColorScheme.warning: Color get() = when (primary) {
+    AstroColors.LightPrimary -> Color(0xFF824800)
+    AstroColors.RedNightPrimary -> AstroColors.RedNightOnPrimaryContainer
+    else -> AstroColors.Warning
+}
+
+/** Status values are also used by non-Compose diagnostics. Resolve them at display time. */
+internal fun ColorScheme.statusColor(color: Color): Color = when (color) {
+    AstroColors.Success -> tertiary
+    AstroColors.Warning -> warning
+    AstroColors.Error -> error
+    AstroColors.TextSecondary -> onSurfaceVariant
+    AstroColors.Secondary -> secondary
+    else -> color
+}
+
+internal fun ColorScheme.statusSurface(color: Color): Color = lerp(surface, statusColor(color), 0.08f)

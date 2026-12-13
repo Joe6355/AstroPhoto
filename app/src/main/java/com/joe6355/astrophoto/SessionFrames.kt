@@ -1,7 +1,6 @@
 package com.joe6355.astrophoto
 
 import androidx.activity.compose.BackHandler
-
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
@@ -15,7 +14,6 @@ import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,24 +32,20 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.Surface
+import com.joe6355.astrophoto.ui.AstroChevron
+import com.joe6355.astrophoto.ui.AstroTextButton
 import com.joe6355.astrophoto.ui.AstroTopBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,7 +77,11 @@ import com.joe6355.astrophoto.ui.AstroSecondaryButton
 import com.joe6355.astrophoto.ui.AstroSpacing
 import com.joe6355.astrophoto.ui.AstroTabRow
 import com.joe6355.astrophoto.ui.AstroTestTags
+import com.joe6355.astrophoto.ui.AstroPagerButton
+import com.joe6355.astrophoto.ui.screenEntrance
 import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.theme.statusColor
+import com.joe6355.astrophoto.ui.theme.warning
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -157,6 +155,15 @@ class SessionFramesRepository(private val context: Context) {
             }.getOrDefault(emptyList())
         }
 
+    suspend fun loadCover(session: SessionSummary, maxSize: Int): Bitmap? = withContext(Dispatchers.IO) {
+        val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { loadMediaStoreFrames(session, coverOnly = true).firstOrNull() }.getOrNull()
+        } else {
+            loadFrames(session).firstOrNull { it.category == SessionFrameCategory.LIGHTS_JPEG }
+        }
+        frame?.let { loadPreview(it, maxSize) }
+    }
+
     suspend fun loadPreview(frame: SessionFrame, maxSize: Int): Bitmap? =
         withContext(Dispatchers.IO) {
             if (!frame.isJpeg) return@withContext null
@@ -175,7 +182,7 @@ class SessionFramesRepository(private val context: Context) {
             }
         }
 
-    private fun loadMediaStoreFrames(session: SessionSummary): List<SessionFrame> {
+    private fun loadMediaStoreFrames(session: SessionSummary, coverOnly: Boolean = false): List<SessionFrame> {
         val resolver = context.contentResolver
         val collection = processedImagesCollection()
         val basePath =
@@ -211,6 +218,7 @@ class SessionFramesRepository(private val context: Context) {
                 val path = cursor.getString(pathIndex).orEmpty()
                 if (!path.startsWith(basePath)) continue
                 val category = frameCategory(path) ?: continue
+                if (coverOnly && category != SessionFrameCategory.LIGHTS_JPEG) continue
                 val name = cursor.getString(nameIndex).orEmpty()
                 if (name.isBlank()) continue
                 if (category == SessionFrameCategory.CROPPED_JPEG && !name.isJpegFileName()) continue
@@ -226,6 +234,7 @@ class SessionFramesRepository(private val context: Context) {
                     contentUri = uri.toString(),
                     filePath = null
                 )
+                if (coverOnly) break
             }
         }
         return frames
@@ -402,11 +411,10 @@ class FrameMarksStore(private val context: Context) {
 internal fun SessionCover(session: SessionSummary, modifier: Modifier = Modifier, maxSize: Int = 640) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val repository = remember(context) { SessionFramesRepository(context.applicationContext) }
-    var thumbnail by remember(session.folderName, session.lightsJpeg) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(session.folderName, session.lightsJpeg) {
+    var thumbnail by remember(session.folderName, session.lightsJpeg, maxSize) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(session.folderName, session.lightsJpeg, maxSize) {
         if (session.lightsJpeg > 0) {
-            val frame = repository.loadFrames(session).firstOrNull { it.category == SessionFrameCategory.LIGHTS_JPEG }
-            thumbnail = frame?.let { repository.loadPreview(it, maxSize) }
+            thumbnail = repository.loadCover(session, maxSize)
         }
     }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
@@ -523,7 +531,7 @@ fun SessionFramesScreen(
     }
 
     if (openedFromAlbum && loading) AstroLoadingState(message = "Открываем кадр…", modifier = Modifier.fillMaxSize())
-    if (!openedFromAlbum) AstroScaffold(title = "Кадры сессии", onBack = onBack) {
+    if (!openedFromAlbum) AstroScaffold(title = "Кадры сессии", modifier = Modifier.screenEntrance("frames"), onBack = onBack) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -549,12 +557,12 @@ fun SessionFramesScreen(
             Text(
                 it,
                 modifier = Modifier.padding(top = AstroSpacing.Sm),
-                color = AstroColors.Warning,
+                color = MaterialTheme.colorScheme.warning,
                 style = MaterialTheme.typography.bodySmall
             )
         }
         markSaveError?.let {
-            Text(it, color = AstroColors.Error, style = MaterialTheme.typography.bodySmall,
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = AstroSpacing.Sm))
         }
 
@@ -750,7 +758,7 @@ private fun SessionFrameCard(
                 Text(
                     text = status.first,
                     modifier = Modifier.padding(top = 4.dp),
-                    color = status.second
+                    color = MaterialTheme.colorScheme.statusColor(status.second)
                 )
             }
         }
@@ -768,7 +776,7 @@ private fun SessionFrameCard(
             modifier = Modifier.padding(top = 4.dp)
         )
         if (cropEntry != null) {
-            TextButton(
+            AstroTextButton(
                 onClick = onDeleteCrop,
                 contentPadding = PaddingValues(horizontal = 2.dp)
             ) {
@@ -797,7 +805,7 @@ fun FrameActionRow(
             .testTag(AstroTestTags.FrameActionRow),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        TextButton(
+        AstroTextButton(
             onClick = onToggleBad,
             enabled = markingEnabled,
             contentPadding = PaddingValues(horizontal = 2.dp),
@@ -810,11 +818,11 @@ fun FrameActionRow(
                 if (bad) "Брак ✓" else "Брак",
                 maxLines = 1,
                 softWrap = false,
-                color = if (bad) AstroColors.Error else MaterialTheme.colorScheme.onSurface,
+                color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.labelSmall
             )
         }
-        TextButton(
+        AstroTextButton(
             onClick = onToggleFavorite,
             enabled = markingEnabled,
             contentPadding = PaddingValues(horizontal = 2.dp),
@@ -827,12 +835,12 @@ fun FrameActionRow(
                 if (favorite) "Избранное ✓" else "Избранное",
                 maxLines = 1,
                 softWrap = false,
-                color = if (favorite) AstroColors.Warning else MaterialTheme.colorScheme.onSurface,
+                color = if (favorite) MaterialTheme.colorScheme.warning else MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.labelSmall
             )
         }
         if (canCrop) {
-            TextButton(
+            AstroTextButton(
                 onClick = onCrop,
                 contentPadding = PaddingValues(horizontal = 2.dp),
                 modifier = Modifier
@@ -864,7 +872,6 @@ private fun FrameViewerDialog(
     onDeleteCrop: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
     val frame = frames[pager.currentPage]
     val status = frameStatus(frame, marks)
     val layers = rememberPhotoLayers(frames, null)
@@ -889,7 +896,7 @@ private fun FrameViewerDialog(
                         leadingIcon = { Box(Modifier.size(8.dp).background(
                             if (frame.markKey in marks.bad || frame.markKey in marks.autoBad) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape)) },
-                        trailingIcon = { Text("▾") })
+                        trailingIcon = { AstroChevron(angle = if (marksOpen) -90f else 90f) })
                     DropdownMenu(expanded = marksOpen, onDismissRequest = { marksOpen = false }) {
                         DropdownMenuItem(text = { Text(if (frame.markKey in marks.bad) "Снять брак" else "Брак") },
                             onClick = { marksOpen = false; onToggleBad() })
@@ -902,7 +909,7 @@ private fun FrameViewerDialog(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             markSaveError?.let {
-                Text(it, color = AstroColors.Error, style = MaterialTheme.typography.bodySmall)
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
 
             HorizontalPager(state = pager, key = { frames[it].key },
@@ -920,14 +927,11 @@ private fun FrameViewerDialog(
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
-                        enabled = pager.currentPage > 0 && !pager.isScrollInProgress) {
-                        Icon(painterResource(R.drawable.ic_photo_back), "Предыдущий кадр")
-                    }
+                    AstroPagerButton(pager, forward = false)
                     if (frame.category == SessionFrameCategory.LIGHTS_JPEG || frame.category == SessionFrameCategory.CROPPED_JPEG) {
                         var cropMenu by remember(frame) { mutableStateOf(false) }
                         Box {
-                            TextButton(enabled = markingEnabled, onClick = { if (cropEntry == null) onCrop() else cropMenu = true }) { Text("Обрезать") }
+                            AstroTextButton(enabled = markingEnabled, onClick = { if (cropEntry == null) onCrop() else cropMenu = true }) { Text("Обрезать") }
                             DropdownMenu(cropMenu, { cropMenu = false }) {
                                 DropdownMenuItem(text = { Text("Обрезать заново") }, onClick = { cropMenu = false; onCrop() })
                                 DropdownMenuItem(text = { Text("Удалить обрезку") }, onClick = { cropMenu = false; onDeleteCrop() })
@@ -936,10 +940,7 @@ private fun FrameViewerDialog(
                     }
                     Text("${pager.currentPage + 1} / ${frames.size}", style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.testTag("session-frame-position"))
-                    IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
-                        enabled = pager.currentPage < frames.lastIndex && !pager.isScrollInProgress) {
-                        Icon(painterResource(R.drawable.ic_photo_back), "Следующий кадр", Modifier.rotate(180f))
-                    }
+                    AstroPagerButton(pager, forward = true)
                 }
             }
         }

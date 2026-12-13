@@ -39,6 +39,7 @@ class CameraFormatDefaultTest {
         )
         val editedFromStaleScreen = SavedCameraSettings(
             themeMode = AppThemeMode.LIGHT.name,
+            transitionsEnabled = false,
             jpegQuality = 100,
             vibrationAfterProcessing = false,
             soundAfterProcessing = false
@@ -51,6 +52,7 @@ class CameraFormatDefaultTest {
         assertEquals("JPEG", merged.seriesFormat)
         assertEquals("JPEG", merged.darkFramesFormat)
         assertEquals(AppThemeMode.LIGHT.name, merged.themeMode)
+        assertEquals(false, merged.transitionsEnabled)
         assertEquals(100, merged.jpegQuality)
         assertEquals(false, merged.vibrationAfterProcessing)
         assertEquals(false, merged.soundAfterProcessing)
@@ -60,6 +62,7 @@ class CameraFormatDefaultTest {
     fun cameraSettingsMergeDoesNotOverwriteAppSettings() {
         val persisted = SavedCameraSettings(
             themeMode = AppThemeMode.RED_NIGHT.name,
+            transitionsEnabled = false,
             deletionProtectionEnabled = false,
             vibrationAfterProcessing = false,
             soundAfterProcessing = false
@@ -80,6 +83,7 @@ class CameraFormatDefaultTest {
         assertEquals("JPEG", merged.darkFramesFormat)
         assertEquals(10, merged.darkFramesCount)
         assertEquals(AppThemeMode.RED_NIGHT.name, merged.themeMode)
+        assertEquals(false, merged.transitionsEnabled)
         assertEquals(false, merged.deletionProtectionEnabled)
         assertEquals(false, merged.vibrationAfterProcessing)
         assertEquals(false, merged.soundAfterProcessing)

@@ -5,6 +5,10 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.util.Size
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +39,8 @@ import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.joe6355.astrophoto.ui.AstroChevron
+import com.joe6355.astrophoto.ui.theme.LocalTransitionsEnabled
 
 private val seriesFrame = Regex("""AstroSeries_\d{8}_\d{6}_(\d+)\.jpe?g""", RegexOption.IGNORE_CASE)
 private val sessionPrefix = Regex("""^Session_\d{8}_\d{6}_""")
@@ -60,8 +66,8 @@ private fun loadFinderPreview(context: Context, photo: ImageSourceReference): Fi
     val systemPreview = if (Build.VERSION.SDK_INT >= 29 && uri != null) runCatching {
         context.contentResolver.loadThumbnail(uri, Size(320, 320), null)
     }.getOrNull() else null
-    val bitmap = systemPreview ?: readOrientedJpegDimensions(::open)?.let { (width, height) ->
-        decodeOrientedJpeg(::open, Integer.highestOneBit((maxOf(width, height) / 320).coerceAtLeast(1)))
+    val bitmap = systemPreview ?: decodeSampledOrientedJpeg(::open) { header ->
+        Integer.highestOneBit((maxOf(header.width, header.height) / 320).coerceAtLeast(1))
     }
     return FinderPhotoPreview(bitmap, time)
 }
@@ -89,11 +95,14 @@ internal fun FinderPhotoTray(expanded: Boolean, onExpandedChange: (Boolean) -> U
                 Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Мои кадры", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     photos?.let { Text("Кадров: " + it.size, style = MaterialTheme.typography.labelMedium) }
-                    Text(if (expanded) "⌄" else "⌃", Modifier.padding(start = 10.dp),
-                        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+                    AstroChevron(Modifier.padding(start = 10.dp), angle = if (expanded) 90f else -90f)
                 }
             }
-            AnimatedVisibility(expanded) {
+            val animated = LocalTransitionsEnabled.current
+            AnimatedVisibility(expanded,
+                enter = if (animated) expandVertically() else EnterTransition.None,
+                exit = if (animated) shrinkVertically() else ExitTransition.None
+            ) {
                 when {
                     photos == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                     photos.isEmpty() -> Text(if (target.body == null) "Кадров пока нет. Откройте JPEG и нажмите «Звёзды»."
@@ -114,7 +123,7 @@ internal fun FinderPhotoTray(expanded: Boolean, onExpandedChange: (Boolean) -> U
 }
 
 @Composable
-private fun FinderPhotoCard(match: PhotoJournalMatch, onClick: () -> Unit, modifier: Modifier) {
+internal fun FinderPhotoCard(match: PhotoJournalMatch, onClick: () -> Unit, modifier: Modifier) {
     val context = LocalContext.current.applicationContext
     val preview by produceState<FinderPhotoPreview?>(null, match.photo) {
         value = withContext(Dispatchers.IO) { try { loadFinderPreview(context, match.photo) }

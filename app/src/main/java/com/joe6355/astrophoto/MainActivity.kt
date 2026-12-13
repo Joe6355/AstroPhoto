@@ -32,16 +32,18 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
@@ -60,8 +62,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
+import com.joe6355.astrophoto.ui.AstroTextButton
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
 import com.joe6355.astrophoto.ui.theme.AstroColors
 import com.joe6355.astrophoto.ui.OrbitDestination
@@ -114,6 +119,9 @@ private fun AstroPhotoApp(
     initialInterruptedProcessing: List<InterruptedSessionProcessing> = emptyList(),
     advertising: AstroAdsController? = null
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val appSettingsStore = remember { CameraSettingsStore(context.applicationContext) }
+    var appSettings by remember { mutableStateOf(appSettingsStore.load()) }
     var showSplash by remember { mutableStateOf(true) }
     var processingFailure by remember { mutableStateOf(initialProcessingFailure) }
     var interruptedProcessing by remember { mutableStateOf(initialInterruptedProcessing) }
@@ -126,19 +134,24 @@ private fun AstroPhotoApp(
         showSplash = false
     }
 
-    if (showSplash || advertising?.appOpenShowing == true) {
-        StarSplashScreen()
+    val splashVisible = showSplash || advertising?.appOpenShowing == true
+    val lightBars = !splashVisible && appSettings.themeMode == AppThemeMode.LIGHT.name
+    val window = context.findComponentActivity()?.window
+    SideEffect {
+        if (window != null) {
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            bars.isAppearanceLightStatusBars = lightBars
+            bars.isAppearanceLightNavigationBars = lightBars
+        }
+    }
+    if (splashVisible) {
+        StarSplashScreen(appSettings.transitionsEnabled)
         return
     }
 
-    val context = androidx.compose.ui.platform.LocalContext.current
     val recoveryScope = rememberCoroutineScope()
     var openingRecoveredSession by remember { mutableStateOf(false) }
     var recoveryOpenError by remember { mutableStateOf<String?>(null) }
-    val appSettingsStore = remember {
-        CameraSettingsStore(context.applicationContext)
-    }
-    var appSettings by remember { mutableStateOf(appSettingsStore.load()) }
     var advertisingEnabled by remember { mutableStateOf(appSettingsStore.advertisingEnabled()) }
     var showOnboarding by remember {
         mutableStateOf(!appSettingsStore.isOnboardingSeen())
@@ -162,15 +175,16 @@ private fun AstroPhotoApp(
     var cameraNavigationEnabled by remember { mutableStateOf(true) }
     val seriesState by SeriesCaptureCoordinator.state.collectAsState()
     val processingStates by SessionProcessingCoordinator.states.collectAsState()
+    // Only the busy flag affects navigation. Progress updates belong to the active screen.
+    val busy by remember { derivedStateOf { seriesState?.running == true || processingStates.values.any { it.running } } }
     val sessionsVisible = currentScreen == AppScreen.Sessions ||
         (currentScreen == AppScreen.SessionDetails && selectedSession == null)
     val showWhatsNew = pendingHighlights && currentScreen == AppScreen.Diagnostics &&
         !showOnboarding && !showExitDialog && processingFailure == null && interruptedProcessing.isEmpty() &&
-        seriesState?.running != true && processingStates.values.none { it.running }
+        !busy
     val nativeAllowed = advertisingEnabled &&
         (currentScreen == AppScreen.Diagnostics || sessionsVisible) && !showOnboarding && !showWhatsNew && !showExitDialog &&
-        processingFailure == null && interruptedProcessing.isEmpty() && seriesState?.running != true &&
-        processingStates.values.none { it.running }
+        processingFailure == null && interruptedProcessing.isEmpty() && !busy
     LaunchedEffect(nativeAllowed, sessionsVisible) {
         advertising?.setNativeAllowed(nativeAllowed, forSessions = sessionsVisible)
     }
@@ -292,7 +306,8 @@ private fun AstroPhotoApp(
         darkTheme = appSettings.themeMode != AppThemeMode.LIGHT.name,
         dynamicColor = false,
         veryDark = appSettings.themeMode == AppThemeMode.VERY_DARK.name,
-        redNight = appSettings.themeMode == AppThemeMode.RED_NIGHT.name
+        redNight = appSettings.themeMode == AppThemeMode.RED_NIGHT.name,
+        transitionsEnabled = appSettings.transitionsEnabled
     ) {
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -300,6 +315,7 @@ private fun AstroPhotoApp(
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
         OrbitAppLayout(
+            screen = currentScreen,
             selected = when (currentScreen) {
                 AppScreen.Diagnostics -> OrbitDestination.HOME
                 AppScreen.Camera -> OrbitDestination.CAMERA
@@ -550,7 +566,7 @@ private fun AstroPhotoApp(
             title = { Text("Выйти из AstroPhoto?") },
             text = { Text("Нажмите «Выйти», чтобы закрыть приложение, или «Отмена», чтобы остаться.") },
             confirmButton = {
-                Button(
+                AstroPrimaryButton(
                     onClick = {
                         showExitDialog = false
                         activity?.finish()
@@ -560,7 +576,7 @@ private fun AstroPhotoApp(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showExitDialog = false }) {
+                AstroTextButton(onClick = { showExitDialog = false }) {
                     Text("Отмена")
                 }
             }
@@ -594,7 +610,7 @@ private fun AstroPhotoApp(
                     recoveryOpenError?.let { "\n$it" }.orEmpty())
             },
             confirmButton = {
-                TextButton(
+                AstroTextButton(
                     enabled = !openingRecoveredSession,
                     onClick = { openRecoveredSession(failure.sessionFolder, ::dismissFailure) }
                 ) {
@@ -602,7 +618,7 @@ private fun AstroPhotoApp(
                 }
             },
             dismissButton = {
-                TextButton(enabled = !openingRecoveredSession, onClick = { dismissFailure() }) {
+                AstroTextButton(enabled = !openingRecoveredSession, onClick = { dismissFailure() }) {
                     Text("Понятно")
                 }
             }
@@ -627,13 +643,13 @@ private fun AstroPhotoApp(
                 )
             },
             confirmButton = {
-                TextButton(enabled = !openingRecoveredSession,
+                AstroTextButton(enabled = !openingRecoveredSession,
                     onClick = { openRecoveredSession(interrupted.sessionFolder, ::dismissInterrupted) }) {
                     Text("Открыть сессию")
                 }
             },
             dismissButton = {
-                TextButton(enabled = !openingRecoveredSession, onClick = { dismissInterrupted() }) {
+                AstroTextButton(enabled = !openingRecoveredSession, onClick = { dismissInterrupted() }) {
                     Text("Понятно")
                 }
             }
@@ -643,9 +659,8 @@ private fun AstroPhotoApp(
 }
 
 @Composable
-private fun StarSplashScreen() {
-    val transition = rememberInfiniteTransition(label = "stars")
-    val glow by transition.animateFloat(
+private fun StarSplashScreen(animated: Boolean) {
+    val glow = if (animated) rememberInfiniteTransition(label = "stars").animateFloat(
         initialValue = 0.3f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -653,7 +668,7 @@ private fun StarSplashScreen() {
             repeatMode = RepeatMode.Reverse
         ),
         label = "starGlow"
-    )
+    ) else null
     val stars = remember {
         listOf(
             0.08f to 0.12f, 0.2f to 0.28f, 0.35f to 0.09f, 0.52f to 0.21f,
@@ -669,8 +684,9 @@ private fun StarSplashScreen() {
             .padding(24.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val intensity = glow?.value ?: 0.8f
             stars.forEachIndexed { index, star ->
-                val starAlpha = if (index % 2 == 0) glow else 1f - glow * 0.35f
+                val starAlpha = if (index % 2 == 0) intensity else 1f - intensity * 0.35f
                 drawCircle(
                     color = Color.White.copy(alpha = starAlpha.coerceIn(0.25f, 0.9f)),
                     radius = if (index % 3 == 0) 3.2f else 2f,
@@ -689,6 +705,7 @@ private fun StarSplashScreen() {
             )
             Text(
                 text = "AstroPhoto",
+                color = MaterialTheme.colorScheme.onBackground,
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -718,6 +735,7 @@ private fun PermissionScreen(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -742,10 +760,10 @@ private fun PermissionScreen(
             modifier = Modifier.padding(top = 32.dp, bottom = 20.dp),
             style = MaterialTheme.typography.bodyLarge
         )
-        Button(onClick = onRequestPermission) {
+        AstroPrimaryButton(onClick = onRequestPermission) {
             Text(if (permissionBlocked) "Открыть настройки" else "Разрешить камеру")
         }
-        TextButton(
+        AstroTextButton(
             onClick = onOpenAbout,
             modifier = Modifier.padding(top = 8.dp)
         ) {
@@ -860,7 +878,7 @@ private fun DiagnosticsList(
             DiagnosticCard(row)
         }
         item {
-            Button(
+            AstroPrimaryButton(
                 onClick = {
                     val text = buildString {
                         appendLine("AstroPhoto diagnostics")
@@ -886,7 +904,7 @@ private fun DiagnosticsList(
                     text = it,
                     modifier = Modifier.padding(top = 6.dp),
                     color = if (it.endsWith("скопирована")) {
-                        com.joe6355.astrophoto.ui.theme.AstroColors.Success
+                        MaterialTheme.colorScheme.tertiary
                     } else {
                         MaterialTheme.colorScheme.error
                     }

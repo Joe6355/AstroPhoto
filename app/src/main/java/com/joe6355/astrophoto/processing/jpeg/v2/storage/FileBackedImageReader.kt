@@ -4,6 +4,7 @@ import com.joe6355.astrophoto.processing.jpeg.v2.color.LinearRgb16
 import com.joe6355.astrophoto.processing.jpeg.v2.color.LinearRgbPixelSource
 import com.joe6355.astrophoto.processing.jpeg.v2.output.PngImageSource
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 
 class FileBackedImageReader(
     val image: FileBackedImage,
@@ -19,6 +20,7 @@ class FileBackedImageReader(
     private val rowIndices = IntArray(cachedRows) { -1 }
     private val rows = Array(cachedRows) { LongArray(width) }
     private val encodedRow = ByteArray(image.rowStrideBytes)
+    private val argbRow = ByteBuffer.wrap(encodedRow).asIntBuffer()
     // Allocate row buffers before opening the file so a failed allocation cannot leak its handle.
     private val input = RandomAccessFile(image.file, "r")
     private var replacementIndex = 0
@@ -54,6 +56,17 @@ class FileBackedImageReader(
 
     fun readTile(left: Int, top: Int, tileWidth: Int, tileHeight: Int, destination: IntArray) {
         validateTile(left, top, tileWidth, tileHeight, destination.size)
+        if (image.pixelFormat == FileBackedPixelFormat.ARGB_8888) {
+            // Big-endian ARGB can be copied straight to the destination without
+            // populating and unpacking the Long row cache used by random access.
+            input.seek(top.toLong() * image.rowStrideBytes)
+            for (row in 0 until tileHeight) {
+                input.readFully(encodedRow)
+                argbRow.position(left)
+                argbRow.get(destination, row * tileWidth, tileWidth)
+            }
+            return
+        }
         for (row in 0 until tileHeight) {
             val source = rows[rowSlot(top + row)]
             for (x in 0 until tileWidth) destination[row * tileWidth + x] = displayPixel(source[left + x])

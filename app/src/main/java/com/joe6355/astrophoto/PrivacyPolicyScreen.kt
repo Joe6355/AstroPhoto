@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -59,6 +60,8 @@ internal fun PrivacyPolicyScreen(onBack: () -> Unit) {
     ))
     fun openLink(url: String) { linkError = !openPrivacyLink(context, url) }
 
+    val headingStyle = if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleMedium
+        else MaterialTheme.typography.titleLarge
     AstroScaffold(title = "Конфиденциальность", onBack = onBack) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("privacy-policy-screen"),
@@ -91,7 +94,7 @@ internal fun PrivacyPolicyScreen(onBack: () -> Unit) {
                     append(content.substring(position))
                 }
                 Text(richText,
-                    style = if (heading) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                    style = if (heading) headingStyle else MaterialTheme.typography.bodyLarge,
                     fontWeight = if (heading) FontWeight.Bold else FontWeight.Normal)
             }
         }

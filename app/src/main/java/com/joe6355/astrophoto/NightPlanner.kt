@@ -6,6 +6,7 @@ import io.github.cosinekitty.astronomy.Direction
 import io.github.cosinekitty.astronomy.EquatorEpoch
 import io.github.cosinekitty.astronomy.Observer
 import io.github.cosinekitty.astronomy.Refraction
+import io.github.cosinekitty.astronomy.RotationMatrix
 import io.github.cosinekitty.astronomy.Spherical
 import io.github.cosinekitty.astronomy.Time
 import io.github.cosinekitty.astronomy.Topocentric
@@ -154,7 +155,8 @@ internal enum class PlannerTarget(val label: String, private val direction: Sphe
     fun photoFixedDirection(): StarRay? = direction?.takeIf { pattern == null }
         ?.toVector(Time(0.0))?.let { StarRay(it.x, it.y, it.z) }
 
-    fun fixedEquatorialAt(time: Time) = rotationEqjEqd(time).rotate(checkNotNull(direction).toVector(time)).toEquatorial()
+    fun fixedEquatorialAt(time: Time, rotation: RotationMatrix = rotationEqjEqd(time)) =
+        rotation.rotate(checkNotNull(direction).toVector(time)).toEquatorial()
 }
 
 internal data class NightInterval(val start: Instant, val end: Instant) {
@@ -199,11 +201,24 @@ private fun position(body: Body, observer: Observer, instant: Instant): Topocent
     return horizon(time, observer, coordinates.ra, coordinates.dec, Refraction.None)
 }
 
-internal fun targetPosition(target: PlannerTarget, place: PlannerPlace, instant: Instant): Topocentric {
-    target.body?.let { return position(it, place.observer, instant) }
+/** One observer and one precession matrix for the whole catalogue at a given instant. */
+internal fun plannerPositions(place: PlannerPlace, instant: Instant): List<Pair<PlannerTarget, Topocentric>> {
     val time = instant.astroTime
-    val coordinates = target.fixedEquatorialAt(time)
-    return horizon(time, place.observer, coordinates.ra, coordinates.dec, Refraction.None)
+    val rotation = rotationEqjEqd(time)
+    val observer = place.observer
+    return PlannerTarget.entries.map { target ->
+        target to targetPosition(target, observer, time, rotation)
+    }
+}
+
+internal fun targetPosition(target: PlannerTarget, place: PlannerPlace, instant: Instant): Topocentric =
+    targetPosition(target, place.observer, instant.astroTime)
+
+private fun targetPosition(target: PlannerTarget, observer: Observer, time: Time, rotation: RotationMatrix? = null): Topocentric {
+    val coordinates = target.body?.let {
+        equator(it, time, observer, EquatorEpoch.OfDate, Aberration.Corrected)
+    } ?: target.fixedEquatorialAt(time, rotation ?: rotationEqjEqd(time))
+    return horizon(time, observer, coordinates.ra, coordinates.dec, Refraction.None)
 }
 
 internal fun sunAboveHorizon(place: PlannerPlace, instant: Instant) = position(Body.Sun, place.observer, instant).altitude > 0

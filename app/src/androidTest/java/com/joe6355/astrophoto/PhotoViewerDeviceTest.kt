@@ -5,22 +5,29 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
+import com.joe6355.astrophoto.processing.jpeg.v2.memory.JpegMemoryBudget
+import com.joe6355.astrophoto.processing.jpeg.v2.storage.FileBackedImageReader
+import com.joe6355.astrophoto.processing.jpeg.v2.storage.TemporaryPipelineFiles
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
 import java.io.File
 import java.security.MessageDigest
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class PhotoViewerDeviceTest {
     @get:Rule(order = 0) val timeout = org.junit.rules.Timeout.seconds(90)
@@ -45,6 +52,35 @@ class PhotoViewerDeviceTest {
 
     private fun reference(file: File) = ImageSourceReference(file.name, null, null, file.absolutePath)
     private fun hash(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).toList()
+
+    @Test fun shortViewportKeepsThePhotoVisibleAndStarActionsReachable() {
+        val file = File.createTempFile("qa-short-viewer-", ".jpg", context.cacheDir)
+        try {
+            makeStarField(context, file)
+            compose.setContent {
+                AstroPhotoTheme {
+                    Box(Modifier.fillMaxSize()) {
+                        PhotoViewer(reference(file), Modifier.fillMaxWidth().height(160.dp),
+                            annotateStars = true, initialTarget = PlannerTarget.M82)
+                    }
+                }
+            }
+            val viewport = compose.onNodeWithTag("photo-viewport")
+            viewport.assertHeightIsAtLeast(63.dp)
+            compose.onNodeWithTag("photo-controls").assertHeightIsAtLeast(48.dp)
+            compose.waitUntil(25_000) {
+                compose.onAllNodesWithText("Распознано звёзд", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Сохранить с подписями").performScrollTo().assertIsEnabled().assertIsDisplayed()
+            viewport.assertHeightIsAtLeast(63.dp).assertIsDisplayed()
+            compose.onNodeWithText("Подсветка").performScrollTo().performClick()
+            compose.onNodeWithTag("photo-exposure").performScrollTo().assertIsDisplayed()
+            viewport.assertHeightIsAtLeast(63.dp).assertIsDisplayed()
+        } finally {
+            PhotoFigureJournal.record(context, reference(file), emptySet())
+            file.delete()
+        }
+    }
 
     @Test fun originalPngPixelsSurviveNativeAndHigherZoom() {
         val file = fixture()
@@ -104,6 +140,92 @@ class PhotoViewerDeviceTest {
             } finally { file.delete() }
         }
         input.recycle()
+    }
+
+    @Test fun sampledJpegReopensOnlyIfTheBufferedHeaderIsExceeded() {
+        val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.GREEN)
+        val jpeg = java.io.ByteArrayOutputStream().also {
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it))
+        }.toByteArray()
+        bitmap.recycle()
+        // Three valid JPEG comment blocks exceeding the 128 KiB rewind limit.
+        val longHeader = java.io.ByteArrayOutputStream().apply {
+            write(jpeg, 0, 2)
+            repeat(3) {
+                write(byteArrayOf(0xff.toByte(), 0xfe.toByte(), 0xea.toByte(), 0x62))
+                write(ByteArray(60_000))
+            }
+            write(jpeg, 2, jpeg.size - 2)
+        }.toByteArray()
+        for (data in listOf(jpeg, longHeader)) {
+            var opened = 0
+            var closed = 0
+            val decoded = checkNotNull(decodeSampledOrientedJpeg({
+                opened++
+                object : java.io.ByteArrayInputStream(data) {
+                    override fun close() { closed++ }
+                }
+            }) { header ->
+                assertEquals(JpegHeader(320, 240, JpegOrientation.NORMAL), header)
+                2
+            })
+            try {
+                assertEquals(160, decoded.width)
+                assertEquals(120, decoded.height)
+                assertTrue(Color.green(decoded.getPixel(20, 20)) > 200)
+                if (data === jpeg) assertEquals(1, opened) else assertTrue(opened > 1)
+                assertEquals(opened, closed)
+            } finally {
+                decoded.recycle()
+            }
+        }
+    }
+
+    @Test fun cachedStripsMatchFullDecodeAcrossEveryExifOrientation() = runBlocking {
+        // Odd dimensions force an incomplete final strip and change stride on rotation.
+        val w = 641
+        val h = 533
+        val pixels = IntArray(w * h) { i ->
+            val luma = (i / w * 5 + i % w * 3) and 255
+            Color.rgb(luma, luma, luma)
+        }
+        val file = File.createTempFile("qa-strips-", ".jpg", context.cacheDir)
+        try {
+            val source = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+            file.outputStream().use { assertTrue(source.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+            source.recycle()
+            for (tag in 1..8) {
+                ExifInterface(file).apply {
+                    setAttribute(ExifInterface.TAG_ORIENTATION, tag.toString())
+                    saveAttributes()
+                }
+                val header = checkNotNull(readJpegHeader { file.inputStream() })
+                val expected = checkNotNull(decodeOrientedJpeg({ file.inputStream() }, 1, header.orientation))
+                assertEquals(header.width, expected.width)
+                assertEquals(header.height, expected.height)
+                val sampled = checkNotNull(decodeSampledOrientedJpeg({ file.inputStream() }) {
+                    assertEquals(header, it)
+                    1
+                })
+                assertTrue("Shared JPEG stream, EXIF $tag", expected.sameAs(sampled))
+                sampled.recycle()
+                expected.getPixels(pixels, 0, expected.width, 0, 0, expected.width, expected.height)
+                expected.recycle()
+                TemporaryPipelineFiles.create(context.cacheDir).use { files ->
+                    val cached = cacheOrientedJpeg({ file.inputStream() }, files, "exif-$tag", JpegMemoryBudget.current())
+                    assertEquals(header.width, cached.width)
+                    assertEquals(header.height, cached.height)
+                    val actual = IntArray(pixels.size)
+                    FileBackedImageReader(cached).use {
+                        it.readTile(0, 0, cached.width, cached.height, actual)
+                    }
+                    assertArrayEquals("EXIF $tag", pixels, actual)
+                }
+            }
+        } finally {
+            file.delete()
+        }
     }
 
     @Test fun screenShowsIndividualSourcePixelsAtOneToOneAndBrighteningDoesNotWriteTheFile() {

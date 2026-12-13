@@ -47,8 +47,8 @@ android {
             .getOrElse("com.joe6355.astrophoto")
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
-        versionName = "0.10.22"
+        versionCode = 35
+        versionName = "0.10.24"
 
         buildConfigField("String", "YAN_NATIVE_UNIT_ID", "\"R-M-20351551-1\"")
         buildConfigField("String", "YAN_APP_OPEN_UNIT_ID", "\"R-M-20351551-2\"")

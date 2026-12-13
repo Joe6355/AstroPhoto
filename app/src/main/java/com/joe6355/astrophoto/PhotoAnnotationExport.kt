@@ -18,13 +18,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.*
 import java.io.File
+import com.joe6355.astrophoto.ui.AstroTextButton
 
 private const val ANNOTATION_CACHE = "photo-annotations"
 private const val ANNOTATION_ALBUM = "Pictures/AstroPhoto с подписями/"
@@ -101,7 +101,7 @@ internal suspend fun saveAnnotatedJpeg(context: Context, file: File, name: Strin
 
 @Composable
 internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: PhotoStarSolution?,
-    showStarNames: Boolean, showFigureLines: Boolean, showObjects: Boolean) {
+    showStarNames: Boolean, showFigureLines: Boolean, showObjects: Boolean, recognizing: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var dialog by remember(source) { mutableStateOf(false) }
@@ -168,7 +168,9 @@ internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: Phot
         }
     }
 
-    if (solution != null) TextButton(onClick = { dialog = true }, enabled = !busy && pendingFile == null) {
+    if (solution != null || recognizing) AstroTextButton(
+        onClick = { dialog = true }, enabled = solution != null && !busy && pendingFile == null
+    ) {
         Text(if (busy) "Готовим JPEG…" else "Сохранить с подписями")
     }
     message?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
@@ -180,7 +182,7 @@ internal fun PhotoAnnotationActions(source: ImageSourceReference, solution: Phot
                 Text("Имена отдельных звёзд")
             } else if (!hasNonStarMarks) Text("Имена распознанных звёзд будут на фото")
         },
-        confirmButton = { TextButton(onClick = { export(false) }) { Text("Сохранить") } },
-        dismissButton = { TextButton(onClick = { export(true) }) { Text("Поделиться") } }
+        confirmButton = { AstroTextButton(onClick = { export(false) }) { Text("Сохранить") } },
+        dismissButton = { AstroTextButton(onClick = { export(true) }) { Text("Поделиться") } }
     )
 }

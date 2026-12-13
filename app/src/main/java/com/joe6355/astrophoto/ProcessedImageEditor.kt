@@ -1,7 +1,6 @@
 package com.joe6355.astrophoto
 
 import androidx.activity.compose.BackHandler
-
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,7 +8,6 @@ import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,19 +17,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +47,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import com.joe6355.astrophoto.processing.jpeg.v2.output.LosslessProcessedImageWriter
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
@@ -62,9 +58,14 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import com.joe6355.astrophoto.ui.AstroExpandableSection
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroSegmentedControl
-import com.joe6355.astrophoto.ui.AstroTopBar
+import com.joe6355.astrophoto.ui.AstroTextButton
+import com.joe6355.astrophoto.ui.AstroScaffold
+import com.joe6355.astrophoto.ui.AstroSpacing
+import com.joe6355.astrophoto.ui.screenEntrance
 import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.theme.warning
 
 data class ImageAdjustments(
     val brightness: Float = 0f,
@@ -178,7 +179,7 @@ class ProcessedImageEditor internal constructor(
         if (!source.isReadable) return@withContext null
         runCatching {
             val dimensions = readDimensions(source) ?: return@runCatching null
-            val bitmap = decodeSampled(source, maxDimension)
+            val bitmap = decodeSampled(source, dimensions, maxDimension)
                 ?: return@runCatching null
             EditorSourcePreview(
                 bitmap = bitmap,
@@ -211,7 +212,7 @@ class ProcessedImageEditor internal constructor(
                 adjusted.takeUnless(Bitmap::isRecycled)?.recycle()
                 throw error
             }
-        }.getOrNull()
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
     }
 
     suspend fun autoAdjustments(original: Bitmap): ImageAdjustments? =
@@ -386,16 +387,11 @@ class ProcessedImageEditor internal constructor(
 
     private fun decodeSampled(
         source: ProcessedResult,
+        dimensions: Pair<Int, Int>,
         maxDimension: Int
     ): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        openSource(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sampleSize = 1
-        while (
-            bounds.outWidth / sampleSize > maxDimension ||
-            bounds.outHeight / sampleSize > maxDimension
-        ) {
+        while (maxOf(dimensions.first, dimensions.second) / sampleSize > maxDimension) {
             sampleSize *= 2
         }
         return openSource(source)?.use {
@@ -424,7 +420,7 @@ class ProcessedImageEditor internal constructor(
     private fun openSource(source: ProcessedResult): InputStream? =
         sourceResolver.openInputStream(source.imageSource())
 
-    private fun applyInPlace(bitmap: Bitmap, settings: ImageAdjustments) {
+    private suspend fun applyInPlace(bitmap: Bitmap, settings: ImageAdjustments) {
         require(bitmap.isMutable) { "Bitmap недоступен для редактирования" }
         val width = bitmap.width
         val rowCount = 32
@@ -432,6 +428,7 @@ class ProcessedImageEditor internal constructor(
         val color = EditorColorTransform(settings)
         var top = 0
         while (top < bitmap.height) {
+            currentCoroutineContext().ensureActive()
             val rows = minOf(rowCount, bitmap.height - top)
             val count = width * rows
             bitmap.getPixels(pixels, 0, width, 0, top, width, rows)
@@ -445,7 +442,7 @@ class ProcessedImageEditor internal constructor(
         }
     }
 
-    private fun applySharpnessInPlace(bitmap: Bitmap, sharpness: Float) {
+    private suspend fun applySharpnessInPlace(bitmap: Bitmap, sharpness: Float) {
         val width = bitmap.width
         val height = bitmap.height
         val strength = sharpness / 100f * 1.6f
@@ -460,6 +457,7 @@ class ProcessedImageEditor internal constructor(
         bitmap.getPixels(next, 0, width, 0, 1, width, 1)
 
         for (y in 0 until height) {
+            if (y % 32 == 0) currentCoroutineContext().ensureActive()
             for (x in 0 until width) {
                 val center = current[x]
                 val left = current[if (x == 0) 0 else x - 1]
@@ -601,7 +599,7 @@ class ProcessedImageEditor internal constructor(
         return histogram.lastIndex
     }
 
-    private fun calculateMetrics(bitmap: Bitmap): EditorImageMetrics {
+    private suspend fun calculateMetrics(bitmap: Bitmap): EditorImageMetrics {
         val histogramCounts = IntArray(64)
         val width = bitmap.width
         val row = IntArray(width)
@@ -612,6 +610,7 @@ class ProcessedImageEditor internal constructor(
         var clippedWhiteCount = 0L
 
         for (y in 0 until bitmap.height) {
+            if (y % 32 == 0) currentCoroutineContext().ensureActive()
             bitmap.getPixels(row, 0, width, 0, y, width, 1)
             row.forEach { color ->
                 val red = color ushr 16 and 0xFF
@@ -802,15 +801,22 @@ fun ProcessedImageEditorScreen(
 
     LaunchedEffect(original, adjustments, crop) {
         val bitmap = original ?: return@LaunchedEffect
-        delay(200L)
+        // Debounce slider changes, but never delay opening the first frame.
+        if (processed != null) delay(150L)
         rendering = true
-        val updated = editor.renderPreview(bitmap, adjustments, crop)
-        val updatedMetrics = updated?.let { editor.analyzePreview(it) }
-        processed?.takeUnless(Bitmap::isRecycled)?.recycle()
-        processed = updated
-        processedMetrics = updatedMetrics
-        rendering = false
-        if (updated == null) status = "Не удалось обработать preview"
+        var pending: Bitmap? = null
+        try {
+            pending = editor.renderPreview(bitmap, adjustments, crop)
+            val metrics = pending?.let { editor.analyzePreview(it) }
+            processed?.takeUnless(Bitmap::isRecycled)?.recycle()
+            processed = pending
+            processedMetrics = metrics
+            if (pending == null) status = "Не удалось обработать предпросмотр"
+            pending = null
+        } finally {
+            pending?.recycle()
+            rendering = false
+        }
     }
 
     val visibleMetrics = if (showOriginal) originalMetrics else processedMetrics
@@ -843,18 +849,17 @@ fun ProcessedImageEditorScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp)
-            .padding(top = 24.dp, bottom = 36.dp)
+    AstroScaffold(
+        title = "Редактор",
+        onBack = onBack,
+        modifier = Modifier.screenEntrance(source.key),
+        contentModifier = Modifier.verticalScroll(rememberScrollState())
+            .padding(horizontal = AstroSpacing.Lg)
+            .padding(bottom = 36.dp)
     ) {
-        AstroTopBar(title = "Редактор", onBack = onBack)
         Text(
             text = source.fileName,
-            color = AstroColors.TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
 
@@ -867,8 +872,8 @@ fun ProcessedImageEditorScreen(
             contentAlignment = Alignment.Center
         ) {
             when {
-                loading -> CircularProgressIndicator()
-                showOriginal && original != null -> Image(
+                loading && original == null -> CircularProgressIndicator()
+                original != null && (showOriginal || processed == null) -> Image(
                     bitmap = checkNotNull(original).asImageBitmap(),
                     contentDescription = "До обработки",
                     modifier = Modifier.fillMaxSize(),
@@ -882,7 +887,7 @@ fun ProcessedImageEditorScreen(
                 )
                 else -> Text(
                     text = status ?: "Не удалось прочитать изображение",
-                    color = AstroColors.Error
+                    color = MaterialTheme.colorScheme.error
                 )
             }
             if (rendering) {
@@ -913,7 +918,7 @@ fun ProcessedImageEditorScreen(
             Text(
                 text = "Нажмите пресет — результат сразу появится в окне выше.",
                 modifier = Modifier.padding(top = 10.dp),
-                color = AstroColors.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
             EDITOR_PRESETS.forEach { preset ->
@@ -930,10 +935,10 @@ fun ProcessedImageEditorScreen(
                         Text(
                             text = preset.description,
                             modifier = Modifier.padding(top = 3.dp),
-                            color = AstroColors.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
-                        Button(
+                        AstroPrimaryButton(
                             onClick = {
                                 adjustments = preset.adjustments
                                 autoAdjustmentSnapshot = null
@@ -951,7 +956,7 @@ fun ProcessedImageEditorScreen(
                     }
                 }
             }
-            TextButton(
+            AstroTextButton(
                 onClick = {
                     adjustments = ImageAdjustments()
                     autoAdjustmentSnapshot = null
@@ -1089,7 +1094,7 @@ fun ProcessedImageEditorScreen(
                         .padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
+                    AstroPrimaryButton(
                         onClick = {
                             adjustments = ImageAdjustments()
                             crop = CropSettings()
@@ -1103,9 +1108,9 @@ fun ProcessedImageEditorScreen(
                     ) {
                         Text("Сброс")
                     }
-                    Button(
+                    AstroPrimaryButton(
                         onClick = {
-                            val bitmap = original ?: return@Button
+                            val bitmap = original ?: return@AstroPrimaryButton
                             coroutineScope.launch {
                                 val automatic = editor.autoAdjustments(bitmap)
                                 if (automatic != null) {
@@ -1134,7 +1139,7 @@ fun ProcessedImageEditorScreen(
                 text = "Риск потери слабых деталей: чёрная точка слишком высокая.",
                 modifier = Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.bodySmall,
-                color = AstroColors.Warning
+                color = MaterialTheme.colorScheme.warning
             )
         }
         if (original != null && !nativeCropValid) {
@@ -1142,12 +1147,12 @@ fun ProcessedImageEditorScreen(
                 text = "Для сохранения после обрезки нужно не меньше 200×200 пикселей.",
                 modifier = Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.bodySmall,
-                color = AstroColors.Warning
+                color = MaterialTheme.colorScheme.warning
             )
         }
-        Button(
+        AstroPrimaryButton(
             onClick = {
-                if (original == null) return@Button
+                if (original == null) return@AstroPrimaryButton
                 saving = true
                 status = "Сохранение..."
                 coroutineScope.launch {
@@ -1198,9 +1203,9 @@ fun ProcessedImageEditorScreen(
                     it.startsWith("Не удалось") ||
                     it.startsWith("Редактор поддерживает")
                 ) {
-                    AstroColors.Error
+                    MaterialTheme.colorScheme.error
                 } else {
-                    AstroColors.Success
+                    MaterialTheme.colorScheme.tertiary
                 }
             )
         }
@@ -1232,7 +1237,7 @@ private fun EditorCropBlock(
         Text(
             text = "Итоговый размер: ${finalWidth}×${finalHeight} px",
             modifier = Modifier.padding(top = 3.dp),
-            color = AstroColors.TextSecondary
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         EditorSlider(
             title = "Слева",
@@ -1270,14 +1275,14 @@ private fun EditorCropBlock(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(
+            AstroPrimaryButton(
                 onClick = onAutoCrop,
                 enabled = enabled,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Автообрезка")
             }
-            TextButton(
+            AstroTextButton(
                 onClick = onResetCrop,
                 enabled = enabled,
                 modifier = Modifier.weight(1f)
@@ -1288,7 +1293,7 @@ private fun EditorCropBlock(
         Text(
             text = "Максимум 30% на сторону, минимум результата 200×200 px.",
             style = MaterialTheme.typography.bodySmall,
-            color = AstroColors.TextSecondary
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -1369,7 +1374,7 @@ private fun EditorHistogramBlock(
                 ),
                 modifier = Modifier.padding(top = 5.dp),
                 style = MaterialTheme.typography.bodySmall,
-                color = AstroColors.TextSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             data.warnings().forEach { warning ->
                 Text(
@@ -1379,9 +1384,9 @@ private fun EditorHistogramBlock(
                     color = if (
                         warning == "Тональный диапазон выглядит нормально."
                     ) {
-                        AstroColors.Success
+                        MaterialTheme.colorScheme.tertiary
                     } else {
-                        AstroColors.Warning
+                        MaterialTheme.colorScheme.warning
                     }
                 )
             }
@@ -1390,14 +1395,14 @@ private fun EditorHistogramBlock(
                     text = "Авто улучшило изображение, но часть данных уже потеряна.",
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = AstroColors.Warning
+                    color = MaterialTheme.colorScheme.warning
                 )
             }
         } ?: Text(
             text = "Расчёт гистограммы…",
             modifier = Modifier.padding(top = 5.dp),
             style = MaterialTheme.typography.bodySmall,
-            color = AstroColors.TextSecondary
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

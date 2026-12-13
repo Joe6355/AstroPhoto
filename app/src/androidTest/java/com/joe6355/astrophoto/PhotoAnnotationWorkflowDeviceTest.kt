@@ -55,7 +55,7 @@ class PhotoAnnotationWorkflowDeviceTest {
             PhotoSkyLine(middle, PhotoPoint(0.8f, 0.55f))))
         val galaxy = PhotoSkyObject(PlannerTarget.M82, PhotoPoint(0.75f, 0.7f))
         val solution = PhotoStarSolution(StarRay(0.0, 0.0, -1.0), 3,
-            listOf(PhotoStarLabel(0.4f, 0.8f, "Шедар")), listOf(figure), listOf(galaxy))
+            listOf(PhotoStarLabel(0.4f, 0.8f, "Шедар", 0, StarRay(1.0, 0.0, 0.0), null)), listOf(figure), listOf(galaxy))
         try {
             runBlocking {
                 val figuresOnly = renderAnnotatedJpeg(context, source, solution, includeStars = false)

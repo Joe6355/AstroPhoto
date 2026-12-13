@@ -69,11 +69,23 @@ def write_photo_assets(stars, directory):
             index.write(struct.pack('>IHHH', *pattern))
 
     with (directory / 'photo-star-names.tsv').open('w', encoding='utf-8', newline='\n') as names:
-        for index, (_, _, _, _, proper, hip) in enumerate(stars):
+        for index, (_, _, _, _, proper, hip, *_) in enumerate(stars):
             label = RUSSIAN_NAMES.get(proper, proper) if proper else f'HIP {hip}' if hip else ''
             if label:
                 names.write(f'{index}\t{label}\n')
     print(f'Packed {len(patterns)} triangles from {count} stars into {index_path.stat().st_size} bytes.')
+
+
+def write_details(stars, path):
+    # One fixed-size record per coordinate, including unlabelled rows. Preserve the
+    # exact alignment/recognition order so individual cards can seek by index.
+    with path.open('wb') as details:
+        details.write(struct.pack('>4sI', b'HYG4', len(stars)))
+        for mag, _, _, _, _, _, distance, constellation, spectrum in stars:
+            pc = float(distance or 0)
+            details.write(struct.pack('>fh3sc', pc if 0 < pc < 100000 else 0,
+                                      round(mag * 100), constellation.encode('ascii'),
+                                      (spectrum[:1] or '?').encode('ascii')))
 
 
 def main():
@@ -81,6 +93,7 @@ def main():
     parser.add_argument('hyg_csv', type=Path)
     parser.add_argument('destination', type=Path)
     parser.add_argument('--photo-assets', type=Path, help='Write the offline photo index and names in this directory.')
+    parser.add_argument('--details', type=Path, help='Write photo-star-details.bin in catalogue order.')
     args = parser.parse_args()
     with args.hyg_csv.open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != HYG_SHA256:
@@ -93,7 +106,8 @@ def main():
                 continue
             magnitude, ra_hours, dec = (float(row[key]) for key in ('mag', 'ra', 'dec'))
             if magnitude <= MAX_MAGNITUDE and 0 <= ra_hours < 24 and -90 <= dec <= 90:
-                stars.append((magnitude, int(row['id']), ra_hours * 15, dec, row['proper'].strip(), row['hip'].strip()))
+                stars.append((magnitude, int(row['id']), ra_hours * 15, dec, row['proper'].strip(), row['hip'].strip(),
+                              row['dist'], row['con'], row['spect']))
     stars.sort()
     with args.destination.open('wb') as destination:
         destination.write(struct.pack('>i', len(stars)))
@@ -102,6 +116,8 @@ def main():
     print(f'Packed {len(stars)} stars into {args.destination.stat().st_size} bytes.')
     if args.photo_assets:
         write_photo_assets(stars, args.photo_assets)
+    if args.details:
+        write_details(stars, args.details)
 
 
 if __name__ == '__main__':

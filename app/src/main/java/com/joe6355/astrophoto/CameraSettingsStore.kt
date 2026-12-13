@@ -36,7 +36,8 @@ data class SavedCameraSettings(
     val fastPreviewEnabled: Boolean = true,
     val themeMode: String = AppThemeMode.DARK.name,
     val deletionProtectionEnabled: Boolean = true,
-    val shootingGoal: String = "STARS"
+    val shootingGoal: String = "STARS",
+    val transitionsEnabled: Boolean = true
 )
 
 class CameraSettingsStore(context: Context) {
@@ -101,6 +102,7 @@ class CameraSettingsStore(context: Context) {
                 "fast_preview_enabled",
                 !legacyApplyLongExposure
             ),
+            transitionsEnabled = preferences.getBoolean("transitions_enabled", true),
             themeMode = preferences.getString(
                 "theme_mode",
                 AppThemeMode.DARK.name
@@ -154,6 +156,7 @@ class CameraSettingsStore(context: Context) {
                 )
                 .putBoolean("fast_preview_enabled", settings.fastPreviewEnabled)
                 .putString("theme_mode", settings.themeMode)
+                .putBoolean("transitions_enabled", settings.transitionsEnabled)
                 .putBoolean(
                     "deletion_protection_enabled",
                     settings.deletionProtectionEnabled
@@ -219,6 +222,7 @@ internal fun mergeAppSettings(
     jpegQuality = updated.jpegQuality,
     fastPreviewEnabled = updated.fastPreviewEnabled,
     themeMode = updated.themeMode,
+    transitionsEnabled = updated.transitionsEnabled,
     deletionProtectionEnabled = updated.deletionProtectionEnabled
 )
 
@@ -227,6 +231,7 @@ internal fun mergeCameraSettings(
     updated: SavedCameraSettings
 ): SavedCameraSettings = updated.copy(
     themeMode = persisted.themeMode,
+    transitionsEnabled = persisted.transitionsEnabled,
     deletionProtectionEnabled = persisted.deletionProtectionEnabled,
     vibrationAfterProcessing = persisted.vibrationAfterProcessing,
     soundAfterProcessing = persisted.soundAfterProcessing

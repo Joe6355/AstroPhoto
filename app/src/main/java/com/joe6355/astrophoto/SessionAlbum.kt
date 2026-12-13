@@ -1,6 +1,7 @@
 package com.joe6355.astrophoto
 
 import android.graphics.Bitmap
+import android.view.Gravity
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,7 +26,11 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +49,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import com.joe6355.astrophoto.ui.AstroChevron
+import com.joe6355.astrophoto.ui.theme.LocalTransitionsEnabled
+import com.joe6355.astrophoto.ui.AstroTextButton
 
 internal enum class AlbumPanel {
     MENU, INFO, CHECK, GRID, PROCESSING, SCAN, TIMELAPSE, EXPORT
@@ -90,7 +98,8 @@ internal fun AlbumHeader(
     val heading = remember(session.folderName, session.sessionName, session.createdAtMillis) { albumHeading(session) }
     val colors = MaterialTheme.colorScheme
     val accent = if (colors.background.luminance() > 0.5f) Color.White else colors.onBackground
-    val details = listOfNotNull(heading.time, albumFrameCount(count), size).joinToString("  ·  ")
+    val details = listOfNotNull(heading.time, albumFrameCount(count), size)
+        .joinToString("\u00a0· ") { it.replace(' ', '\u00a0') }
     val target = session.skyTarget?.label?.takeUnless { it.equals(heading.name, ignoreCase = true) }
     Box(Modifier.fillMaxWidth().heightIn(min = 192.dp)) {
         if (cover != null) {
@@ -239,14 +248,16 @@ internal fun AlbumStrip(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Кадры", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold)
-            TextButton(onClick = onAll, modifier = Modifier.testTag("album-all"), contentPadding = PaddingValues(start = 10.dp)) {
+            AstroTextButton(onClick = onAll, modifier = Modifier.testTag("album-all"), contentPadding = PaddingValues(start = 10.dp)) {
                 Text(if (frames.isEmpty()) "Все кадры" else "Все ${frames.size}")
-                Icon(painterResource(R.drawable.ic_album_arrow), null, Modifier.size(19.dp))
+                AstroChevron()
             }
         }
         if (frames.isEmpty()) {
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else Text("Основных кадров пока нет", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (loading) "Проверяем кадры…" else "Основных кадров пока нет",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else {
             val rows = albumPreviewRows(viewportHeight, frames.size)
             val columns = if (frames.size <= 2 || (rows == 2 && frames.size == 4)) 2 else 3
@@ -254,7 +265,7 @@ internal fun AlbumStrip(
             val gap = 7.dp
             // Reserve the normal header, title, action rows and their padding.
             val height = (viewportHeight - 512.dp).coerceIn(108.dp, if (rows == 2) 284.dp else 172.dp)
-            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().height(height),
+            Column(Modifier.fillMaxWidth().height(height),
                 verticalArrangement = Arrangement.spacedBy(gap)) {
                 repeat(rows) { row ->
                     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -307,7 +318,7 @@ internal fun AlbumAction(
             Text(title, style = MaterialTheme.typography.titleMedium, color = if (destructive || !enabled) tint else colors.onSurface)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        if (enabled) Icon(painterResource(R.drawable.ic_album_arrow), null, Modifier.size(18.dp), colors.onSurfaceVariant)
+        if (enabled) AstroChevron(tint = colors.onSurfaceVariant)
     }
 }
 
@@ -320,14 +331,7 @@ internal fun SessionAlbumSheet(
     scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val canClose by rememberUpdatedState(dismissible)
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || canClose })
-    ModalBottomSheet(onDismissRequest = { if (dismissible) onDismiss() }, sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surface, dragHandle = null,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissible)) {
-        Box(Modifier.padding(top = 10.dp).size(36.dp, 4.dp).align(Alignment.CenterHorizontally)
-            .background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
+    val body: @Composable ColumnScope.() -> Unit = {
         Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
@@ -340,5 +344,42 @@ internal fun SessionAlbumSheet(
             .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+    }
+    // A Material sheet always animates its entrance. Keep the same content and
+    // dismissal rules in an anchored dialog when the user requests instant changes.
+    if (!LocalTransitionsEnabled.current) {
+        Dialog(
+            onDismissRequest = { if (dismissible) onDismiss() },
+            properties = DialogProperties(
+                dismissOnBackPress = dismissible,
+                dismissOnClickOutside = dismissible,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            SideEffect {
+                if (window != null) {
+                    if (window.attributes.gravity != Gravity.BOTTOM) window.setGravity(Gravity.BOTTOM)
+                    if (window.attributes.windowAnimations != 0) window.setWindowAnimations(0)
+                }
+            }
+            Surface(
+                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            ) {
+                Column(Modifier.padding(top = 8.dp), content = body)
+            }
+        }
+        return
+    }
+    val canClose by rememberUpdatedState(dismissible)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || canClose })
+    ModalBottomSheet(onDismissRequest = { if (dismissible) onDismiss() }, sheetState = sheet,
+        containerColor = MaterialTheme.colorScheme.surface, dragHandle = null,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissible)) {
+        Box(Modifier.padding(top = 10.dp).size(36.dp, 4.dp).align(Alignment.CenterHorizontally)
+            .background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
+        body()
     }
 }

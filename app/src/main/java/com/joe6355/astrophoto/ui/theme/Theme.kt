@@ -1,10 +1,13 @@
 package com.joe6355.astrophoto.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
@@ -124,12 +127,15 @@ val AstroShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+internal val LocalTransitionsEnabled = compositionLocalOf { true }
+
 @Composable
 fun AstroPhotoTheme(
     darkTheme: Boolean = true,
     dynamicColor: Boolean = false,
     veryDark: Boolean = false,
     redNight: Boolean = false,
+    transitionsEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
@@ -141,6 +147,11 @@ fun AstroPhotoTheme(
         },
         typography = AstroTypography,
         shapes = AstroShapes,
-        content = content
-    )
+    ) {
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+            LocalTransitionsEnabled provides transitionsEnabled,
+            content = content
+        )
+    }
 }

@@ -6,8 +6,6 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -21,12 +19,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,13 +39,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -57,7 +54,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -87,6 +83,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
+import com.joe6355.astrophoto.ui.AstroChevron
 import com.joe6355.astrophoto.ui.AstroEmptyState
 import com.joe6355.astrophoto.ui.AstroExpandableSection
 import com.joe6355.astrophoto.ui.AstroProgressPanel
@@ -96,8 +93,10 @@ import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroScaffold
 import com.joe6355.astrophoto.ui.AstroSecondaryButton
 import com.joe6355.astrophoto.ui.AstroSpacing
-import com.joe6355.astrophoto.ui.AstroTopBar
+import com.joe6355.astrophoto.ui.AstroTextButton
 import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.theme.statusColor
+import com.joe6355.astrophoto.ui.theme.statusSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -471,9 +470,11 @@ fun SessionsScreen(
                 .fillMaxSize()
                 .padding(horizontal = AstroSpacing.Lg)
         ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { showPhotoFigures = true }) { Text("По объекту") }
-            TextButton(onClick = { selectPhoto.launch(arrayOf("image/jpeg")) }) { Text("Открыть JPEG") }
+        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(AstroSpacing.Sm)) {
+            AstroSecondaryButton("По объекту", { showPhotoFigures = true }, Modifier.weight(1f).fillMaxHeight())
+            AstroSecondaryButton("Открыть JPEG", { selectPhoto.launch(arrayOf("image/jpeg")) },
+                Modifier.weight(1f).fillMaxHeight())
         }
         statusMessage?.let {
             Text(
@@ -482,7 +483,7 @@ fun SessionsScreen(
                 color = if (it.contains("не удалось", ignoreCase = true)) {
                     MaterialTheme.colorScheme.error
                 } else {
-                    AstroColors.Success
+                    MaterialTheme.colorScheme.tertiary
                 }
             )
         }
@@ -596,10 +597,11 @@ private fun SavedPhotoDialog(uri: Uri, onDismiss: () -> Unit) {
 @Composable
 internal fun SavedPhotoFrame(photo: ImageSourceReference?, initialTarget: PlannerTarget? = null, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(AstroColors.Background).safeDrawingPadding().padding(16.dp)) {
-            TextButton(onClick = onDismiss) { Text("Назад") }
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(16.dp)) {
+            AstroTextButton(onClick = onDismiss) { Text("Назад") }
             if (photo != null) {
-                Text(photo.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                Text(photo.displayName, color = MaterialTheme.colorScheme.onBackground,
+                    style = MaterialTheme.typography.titleMedium, maxLines = 2)
                 PhotoViewer(photo, Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), annotateStars = true,
                     initialTarget = initialTarget)
             } else {
@@ -666,7 +668,7 @@ internal fun SessionSummaryCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             }
-            Text("›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+            AstroChevron()
         }
     }
         DropdownMenu(
@@ -817,7 +819,7 @@ fun SessionDetailsScreen(
                 onSuccess = {
                     lastExportResult = it
                     buildString {
-                        append("ZIP сохранён: ${it.fileName}\n${it.location}")
+                        append("ZIP сохранён\n${it.location}")
                         if (it.skippedFiles > 0) {
                             append(
                                 "\nЭкспорт завершён, пропущено " +
@@ -995,7 +997,7 @@ fun SessionDetailsScreen(
             timelapseStatus = result.fold(
                 onSuccess = {
                     lastTimelapseResult = it
-                    "MP4 сохранён: ${it.fileName}\n${it.location}\n" +
+                    "MP4 сохранён\n${it.location}\n" +
                         "${it.frameCount} кадров, ${it.width}×${it.height}, ${it.fps} кадр/с"
                 },
                 onFailure = {
@@ -1067,13 +1069,15 @@ fun SessionDetailsScreen(
     val busy = managementInProgress || exportInProgress || timelapseInProgress || stackingInProgress
     val closePanel = { panel = null }
     val colors = MaterialTheme.colorScheme
-    val count = if (checkInProgress) currentSummary.lightFrames else albumFrames.size
+    val loadingAlbum = checkInProgress
+    val count = if (loadingAlbum) currentSummary.lightFrames else albumFrames.size
     val fileSize = formatFileSize(currentSummary.totalSizeBytes)
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val viewportHeight = maxHeight
         LazyColumn(
             state = detailsListState,
-            modifier = Modifier.fillMaxSize().testTag("session-details-list"),
+            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 720.dp).fillMaxSize()
+                .testTag("session-details-list"),
             verticalArrangement = Arrangement.SpaceBetween,
             contentPadding = PaddingValues(bottom = 8.dp)
         ) {
@@ -1086,7 +1090,7 @@ fun SessionDetailsScreen(
                     managementStatus?.let {
                         Text(it, color = if (it.startsWith("Сессия")) colors.primary else colors.error)
                     }
-                    AlbumStrip(albumFrames, checkInProgress, viewportHeight, onAll = {
+                    AlbumStrip(albumFrames, loadingAlbum, viewportHeight, onAll = {
                         if (albumFrames.isEmpty()) showingFrames = true else panel = AlbumPanel.GRID
                     }, onFrame = ::openFrame)
                 }
@@ -1103,11 +1107,11 @@ fun SessionDetailsScreen(
                                 SessionProcessingCoordinator.cancel(session.folderName)
                             }, modifier = Modifier.testTag(AstroTestTags.ProcessingProgress))
                     } else {
-                        Button(onClick = {
+                        AstroPrimaryButton(onClick = {
                             processingOpened = true
                             panel = AlbumPanel.PROCESSING
                         }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                            shape = RoundedCornerShape(16.dp), enabled = !busy) {
+                            enabled = !busy) {
                             Icon(painterResource(R.drawable.ic_album_layers), null, Modifier.size(21.dp))
                             Spacer(Modifier.width(10.dp))
                             Text("Улучшить фото", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -1201,7 +1205,7 @@ fun SessionDetailsScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Частота кадров", Modifier.weight(1f))
                 Box {
-                    TextButton(onClick = { fpsMenuExpanded = true }, enabled = !timelapseInProgress) {
+                    AstroTextButton(onClick = { fpsMenuExpanded = true }, enabled = !timelapseInProgress) {
                         Text("$timelapseFps кадр/с  ▾")
                     }
                     DropdownMenu(expanded = fpsMenuExpanded, onDismissRequest = { fpsMenuExpanded = false }) {
@@ -1228,7 +1232,10 @@ fun SessionDetailsScreen(
                         modifier = Modifier.fillMaxWidth())
                 }
             }
-            timelapseStatus?.let { Text(it, color = if (it.startsWith("Ошибка")) colors.error else colors.primary) }
+            timelapseStatus?.let {
+                Text(it, color = if (it.startsWith("Ошибка")) colors.error else colors.primary,
+                    style = MaterialTheme.typography.bodyMedium)
+            }
             AstroPrimaryButton(if (timelapseInProgress) "Создание MP4…" else "Создать MP4", { startTimelapse(sheetView) },
                 modifier = Modifier.fillMaxWidth(), enabled = !busy && !checkInProgress && stackingFrameCount >= 2)
             lastTimelapseResult?.let { result ->
@@ -1244,7 +1251,10 @@ fun SessionDetailsScreen(
                 LinearProgressIndicator(progress = { progress.current.toFloat() / progress.total.coerceAtLeast(1) },
                     modifier = Modifier.fillMaxWidth())
             }
-            exportStatus?.let { Text(it, color = if (it.startsWith("Ошибка")) colors.error else colors.primary) }
+            exportStatus?.let {
+                Text(it, color = if (it.startsWith("Ошибка")) colors.error else colors.primary,
+                    style = MaterialTheme.typography.bodyMedium)
+            }
             AstroPrimaryButton("Создать архив", ::requestExport, modifier = Modifier.fillMaxWidth(), enabled = !busy)
             lastExportResult?.let { result ->
                 AstroSecondaryButton("Поделиться ZIP", {
@@ -1270,7 +1280,7 @@ fun SessionDetailsScreen(
                 )
             },
             confirmButton = {
-                Button(
+                AstroPrimaryButton(
                     onClick = {
                         exportStorageWarning = null
                         startExport()
@@ -1280,7 +1290,7 @@ fun SessionDetailsScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                AstroTextButton(
                     onClick = { exportStorageWarning = null }
                 ) {
                     Text("Отмена")
@@ -1295,7 +1305,7 @@ fun SessionDetailsScreen(
             },
             title = { Text("Переименовать сессию") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = renameInput,
                         onValueChange = { renameInput = it },
@@ -1307,7 +1317,7 @@ fun SessionDetailsScreen(
                             sanitizeManagedName(renameInput).ifBlank { "—" }
                         }",
                         modifier = Modifier.padding(top = 6.dp),
-                        color = AstroColors.TextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     managementStatus?.takeIf {
                         it.startsWith("Ошибка переименования")
@@ -1315,13 +1325,13 @@ fun SessionDetailsScreen(
                         Text(
                             text = it,
                             modifier = Modifier.padding(top = 8.dp),
-                            color = AstroColors.Error
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
             },
             confirmButton = {
-                Button(
+                AstroPrimaryButton(
                     onClick = ::renameCurrentSession,
                     enabled = !managementInProgress &&
                         sanitizeManagedName(renameInput).isNotBlank()
@@ -1330,7 +1340,7 @@ fun SessionDetailsScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                AstroTextButton(
                     onClick = { renameDialogVisible = false },
                     enabled = !managementInProgress
                 ) {
@@ -1344,13 +1354,18 @@ fun SessionDetailsScreen(
             onDismissRequest = {
                 if (!managementInProgress) deleteDialogVisible = false
             },
-            title = { Text("Удалить сессию ${currentSummary.sessionName}?") },
+            title = { Text("Удалить сессию?") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        currentSummary.sessionName,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
                     if (deleteStep == 1) {
                         Text(
-                            "Будут удалены все Lights, Darks, Tests, Processed " +
-                                "и metadata этой сессии.\nРазмер сессии: ${
+                            "Будут удалены все исходные, тёмные и тестовые кадры, " +
+                                "результаты обработки и данные сессии.\nРазмер сессии: ${
                                     formatFileSize(currentSummary.totalSizeBytes)
                                 }" +
                                 if (active) {
@@ -1396,21 +1411,21 @@ fun SessionDetailsScreen(
                         Text(
                             text = it,
                             modifier = Modifier.padding(top = 8.dp),
-                            color = AstroColors.Error
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
             },
             confirmButton = {
                 if (deleteStep == 1) {
-                    Button(
+                    AstroPrimaryButton(
                         onClick = { deleteStep = 2 },
                         enabled = !managementInProgress
                     ) {
                         Text("Продолжить")
                     }
                 } else {
-                    Button(
+                    AstroPrimaryButton(
                         onClick = ::deleteCurrentSession,
                         enabled = !managementInProgress &&
                             (
@@ -1418,8 +1433,8 @@ fun SessionDetailsScreen(
                                     deleteConfirmation.trim() == "УДАЛИТЬ"
                                 ),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = AstroColors.Destructive,
-                            contentColor = AstroColors.OnDestructive
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
                         )
                     ) {
                         Text(if (managementInProgress) "Удаление..." else "Удалить")
@@ -1427,7 +1442,7 @@ fun SessionDetailsScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                AstroTextButton(
                     onClick = { deleteDialogVisible = false },
                     enabled = !managementInProgress
                 ) {
@@ -1458,11 +1473,7 @@ private fun SessionQualityBlock(
     val report = remember(session, badFrameCount) {
         analyzeSession(session, badFrameCount)
     }
-    val statusContainer = when (report.status) {
-        SessionQualityStatus.READY -> AstroColors.SuccessSurface
-        SessionQualityStatus.IMPROVE -> AstroColors.WarningSurface
-        SessionQualityStatus.PROBLEM -> AstroColors.ErrorSurface
-    }
+    val statusContainer = MaterialTheme.colorScheme.statusSurface(report.status.color)
     val hasInfo = session.infoContent.isNotBlank() &&
         session.infoContent != "Нет информации"
 
@@ -1475,7 +1486,7 @@ private fun SessionQualityBlock(
                 modifier = Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = report.status.color
+                color = MaterialTheme.colorScheme.statusColor(report.status.color)
             )
 
             Text(
@@ -1501,7 +1512,7 @@ private fun SessionQualityBlock(
                 Text(
                     text = "Параметры: $it",
                     modifier = Modifier.padding(top = 10.dp),
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -1517,7 +1528,7 @@ private fun SessionQualityBlock(
                 )
             }
 
-            Button(
+            AstroPrimaryButton(
                 onClick = onRefresh,
                 enabled = !loading,
                 modifier = Modifier
@@ -1547,7 +1558,7 @@ private fun DetailCard(title: String, content: String) {
             Text(
                 text = content,
                 modifier = Modifier.padding(top = 6.dp),
-                color = AstroColors.TextSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

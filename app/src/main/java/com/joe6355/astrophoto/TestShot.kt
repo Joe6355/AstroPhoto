@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -41,7 +40,9 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.theme.statusColor
 import kotlin.math.abs
 
 private const val STAR_FRAME_ANALYSIS_BUDGET_MS = 20_000L
@@ -371,7 +372,7 @@ fun TestShotResultCard(
                 Text(
                     text = statusMessage ?: "Пробный кадр снимается...",
                     modifier = Modifier.padding(top = 6.dp),
-                    color = AstroColors.Secondary
+                    color = MaterialTheme.colorScheme.secondary
                 )
                 LinearProgressIndicator(
                     modifier = Modifier
@@ -382,7 +383,7 @@ fun TestShotResultCard(
                 Text(
                     text = statusMessage ?: "Пробный кадр не сделан",
                     modifier = Modifier.padding(top = 6.dp),
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
                 Text(
@@ -393,7 +394,7 @@ fun TestShotResultCard(
                         ).format(Date(result.analyzedAtMillis))
                     }",
                     modifier = Modifier.padding(top = 6.dp),
-                    color = result.status.color(),
+                    color = MaterialTheme.colorScheme.statusColor(result.status.color()),
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
@@ -406,7 +407,7 @@ fun TestShotResultCard(
                     ),
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 result.starFocus?.let { focus ->
                     Text(
@@ -418,7 +419,7 @@ fun TestShotResultCard(
                         ),
                         modifier = Modifier.padding(top = 4.dp),
                         style = MaterialTheme.typography.bodySmall,
-                        color = AstroColors.Secondary
+                        color = MaterialTheme.colorScheme.secondary
                     )
                     val change = result.focusFwhmChangePercent
                     Text(
@@ -431,9 +432,9 @@ fun TestShotResultCard(
                         modifier = Modifier.padding(top = 2.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = when {
-                            change != null && change <= -1f -> AstroColors.Success
+                            change != null && change <= -1f -> MaterialTheme.colorScheme.tertiary
                             change != null && change >= 1f -> MaterialTheme.colorScheme.error
-                            else -> AstroColors.TextSecondary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
                     FocusFwhmChart(
@@ -463,7 +464,7 @@ fun TestShotResultCard(
                         text = "Сохранён: $it",
                         modifier = Modifier.padding(top = 5.dp),
                         style = MaterialTheme.typography.bodySmall,
-                        color = AstroColors.Success
+                        color = MaterialTheme.colorScheme.tertiary
                     )
                 }
                 Row(
@@ -472,20 +473,20 @@ fun TestShotResultCard(
                         .padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Button(
+                    AstroPrimaryButton(
                         onClick = onDarker,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Темнее")
                     }
-                    Button(
+                    AstroPrimaryButton(
                         onClick = onBrighter,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Светлее")
                     }
                 }
-                Button(
+                AstroPrimaryButton(
                     onClick = onInfinityFocus,
                     modifier = Modifier
                         .fillMaxWidth()

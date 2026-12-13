@@ -6,21 +6,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.joe6355.astrophoto.ui.AstroTestTags
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
+import com.joe6355.astrophoto.ui.theme.LocalTransitionsEnabled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -35,6 +42,26 @@ class HomeScreenTest {
 
     @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<AstroUiTestActivity>()
+
+    @Test
+    fun transitionsCanBeToggledFromTheWholeSettingsRow() {
+        var enabled = true
+        composeRule.setContent {
+            var settings by remember { mutableStateOf(SavedCameraSettings()) }
+            AstroPhotoTheme(transitionsEnabled = settings.transitionsEnabled) {
+                enabled = LocalTransitionsEnabled.current
+                AppSettingsScreen(settings, { settings = it }, {}, {}, {}, {}, {}, {}, {}, {}, false, { true })
+            }
+        }
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Интерфейс"))
+        composeRule.onNodeWithText("Интерфейс").performClick()
+        val row = composeRule.onNodeWithText("Плавные переходы")
+        row.performScrollTo().assertIsOn().performClick()
+        row.assertIsOff()
+        composeRule.runOnIdle { assertEquals(false, enabled) }
+        row.performClick().assertIsOn()
+        composeRule.runOnIdle { assertEquals(true, enabled) }
+    }
 
     @Test
     fun primaryActionOpensCameraOnce() {

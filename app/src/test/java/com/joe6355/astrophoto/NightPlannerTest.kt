@@ -16,6 +16,19 @@ class NightPlannerTest {
     private val yekaterinburg = plannerCities.first()
     private val december = LocalDate.of(2026, 12, 3)
 
+    @Test fun skyMapBatchMatchesEachIndividualTarget() {
+        for (place in listOf(yekaterinburg, customPlannerPlace("-32.1", "116.3", "UTC")!!)) {
+            val instant = Instant.parse("2026-12-03T13:44:00Z")
+            val positions = plannerPositions(place, instant)
+            assertEquals(PlannerTarget.entries, positions.map { it.first })
+            for ((target, mapped) in positions) {
+                val expected = targetPosition(target, place, instant)
+                assertEquals(expected.altitude, mapped.altitude, 1e-10)
+                assertEquals(expected.azimuth, mapped.azimuth, 1e-10)
+            }
+        }
+    }
+
     @Test fun astronomicalDarknessAndMoonriseMatchUsnoAcrossMidnight() {
         val night = calculatePlannerNight(december, yekaterinburg, PlannerTarget.PLEIADES)
         val moonless = night.moonless.single()

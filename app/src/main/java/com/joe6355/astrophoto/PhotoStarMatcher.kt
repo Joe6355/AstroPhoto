@@ -5,6 +5,7 @@ import com.joe6355.astrophoto.processing.jpeg.v2.registration.PerspectiveRotatio
 import java.io.DataInputStream
 import java.io.InputStream
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
@@ -13,9 +14,16 @@ import kotlin.math.sqrt
 internal const val PHOTO_STAR_MIN_MATCHES = 12
 internal const val PHOTO_STAR_MAX_DETECTIONS = 176
 
-internal data class PhotoStarLabel(val x: Float, val y: Float, val name: String)
-internal data class PhotoSkyObject(val target: PlannerTarget, val point: PhotoPoint) {
-    val name: String get() = target.label.substringAfterLast(' ').takeIf { it.matches(messierName) } ?: target.label
+internal sealed interface PhotoMarker {
+    val name: String
+    val target: PlannerTarget?
+}
+
+internal data class PhotoStarLabel(val x: Float, val y: Float, override val name: String,
+    val catalogueIndex: Int, val direction: StarRay, override val target: PlannerTarget?) : PhotoMarker
+
+internal data class PhotoSkyObject(override val target: PlannerTarget, val point: PhotoPoint) : PhotoMarker {
+    override val name: String get() = target.label.substringAfterLast(' ').takeIf { it.matches(messierName) } ?: target.label
 }
 
 private val messierName = Regex("M[0-9]+")
@@ -83,6 +91,7 @@ private val photoCentre = StarRay(0.0, 0.0, -1.0)
 private val photoRight = StarRay(1.0, 0.0, 0.0)
 private val samePlate = cos(Math.toRadians(1.0))
 private val sameTriangle = cos(Math.toRadians(0.58))
+private val planeToleranceSquared = 1.0 - sameTriangle * sameTriangle + 1e-12
 private const val PRECISE_TOLERANCE = 0.28
 private const val MAX_RMS = 0.18
 private const val MIN_TIGHT_MATCHES = 9
@@ -95,9 +104,14 @@ private val photoFixedTargets by lazy {
 }
 
 internal data class PhotoPoint(val x: Float, val y: Float) {
-    fun ray(width: Int, height: Int, focal: Double) = StarRay(
-        (x - 0.5) * width / focal, (0.5 - y) * height / focal, -1.0
-    ).unit()
+    fun ray(width: Int, height: Int, focal: Double) = withRay(width, height, focal, ::StarRay)
+
+    inline fun <T> withRay(width: Int, height: Int, focal: Double, result: (Double, Double, Double) -> T): T {
+        val a = (x - 0.5) * width / focal
+        val b = (0.5 - y) * height / focal
+        val scale = 1.0 / sqrt(a * a + b * b + 1.0)
+        return result(a * scale, b * scale, -scale)
+    }
 }
 
 private data class PhotoTriangle(val a: Int, val b: Int, val c: Int, val short: Double,
@@ -105,8 +119,13 @@ private data class PhotoTriangle(val a: Int, val b: Int, val c: Int, val short: 
 
 private data class PhotoPlate(val camera: StarBasis, val sky: StarBasis, val focal: Double) {
     fun skyDirection(ray: StarRay): StarRay = sky.direction(camera.coordinates(ray))
-    val centre = skyDirection(photoCentre)
-    val right = skyDirection(photoRight)
+    val centre get() = skyDirection(photoCentre)
+    val right get() = skyDirection(photoRight)
+
+    inline fun <T> project(point: PhotoPoint, width: Int, height: Int, result: (Double, Double, Double) -> T): T =
+        point.withRay(width, height, focal) { x, y, z ->
+            camera.coordinates(x, y, z) { a, b, c -> sky.direction(a, b, c, result) }
+        }
 
     fun imagePoint(ray: StarRay, width: Int, height: Int): PhotoPoint? {
         val cameraRay = camera.direction(sky.coordinates(ray))
@@ -167,6 +186,9 @@ internal class PhotoStarMatcher(
                 val triangle = triangle(angles, i, j, k) ?: continue
                 val (a, b, c, short, mid, long) = triangle
                 val longRate = (largerFocal[a].angleTo(largerFocal[b]) - long) * 100
+                // A positive focal adjustment cannot reverse the triangle's handedness.
+                val normal = approximate[a] cross approximate[b]
+                val handedness = normal dot approximate[c]
                 val smallBins = bins(short, searchTolerance)
                 for (l in bins(long, searchTolerance)) for (m in bins(mid, searchTolerance)) {
                     val prefix = (l shl 14) or (m shl 7)
@@ -177,6 +199,13 @@ internal class PhotoStarMatcher(
                         val second = directions[patterns.vertexAt(index, 1)]
                         val third = directions[patterns.vertexAt(index, 2)]
                         index++
+                        // Even a unit normal projects a point within 0.58° by at most
+                        // sin(0.58°) across its plane. Leave near-planar cases to the exact test.
+                        val nx = first.y * second.z - first.z * second.y
+                        val ny = first.z * second.x - first.x * second.z
+                        val nz = first.x * second.y - first.y * second.x
+                        val side = nx * third.x + ny * third.y + nz * third.z
+                        if (side * handedness < 0 && side * side > planeToleranceSquared * (nx * nx + ny * ny + nz * nz)) continue
                         val shift = (first.angleTo(second) - long) / longRate
                         if (abs(shift) > 0.12) continue
                         val adjusted = focal * (1 + shift)
@@ -237,17 +266,20 @@ internal class PhotoStarMatcher(
         for ((i, point) in points.withIndex()) {
             val remaining = points.size - i
             if (count + remaining < PHOTO_STAR_MIN_MATCHES || tight + remaining < MIN_TIGHT_MATCHES) return null
-            val direction = plate.skyDirection(point.ray(width, height, plate.focal))
-            val index = verificationStars.find(direction)
-            if (index < 0 || (0 until count).any { used[it] == index }) continue
-            used[count++] = index
-            if ((direction dot directions[index]) >= tightLimit) tight++
-            val difference = direction.angleTo(directions[index])
-            squaredError += difference * difference
-            minX = minOf(minX, point.x)
-            minY = minOf(minY, point.y)
-            maxX = maxOf(maxX, point.x)
-            maxY = maxOf(maxY, point.y)
+            plate.project(point, width, height) { x, y, z ->
+                val index = verificationStars.find(x, y, z)
+                if (index < 0 || (0 until count).any { used[it] == index }) return@project
+                used[count++] = index
+                val star = directions[index]
+                val dot = x * star.x + y * star.y + z * star.z
+                if (dot >= tightLimit) tight++
+                val difference = Math.toDegrees(acos(dot.coerceIn(-1.0, 1.0)))
+                squaredError += difference * difference
+                minX = minOf(minX, point.x)
+                minY = minOf(minY, point.y)
+                maxX = maxOf(maxX, point.x)
+                maxY = maxOf(maxY, point.y)
+            }
         }
         if (count < PHOTO_STAR_MIN_MATCHES || tight < MIN_TIGHT_MATCHES || maxX - minX < 0.19f || maxY - minY < 0.19f ||
             sqrt(squaredError / count) > MAX_RMS) return null
@@ -322,38 +354,66 @@ internal class PhotoStarMatcher(
         // A dense catalogue region can agree with a handful of random points. The rest of the
         // measured field must also support the solution before any label is displayed.
         if (matches.size < PHOTO_STAR_MIN_MATCHES || matches.size < points.size * 0.45) return null
+        val (deepSkyTargets, starTargets) = photoFixedTargets
+        val matchedTargets = matches.keys.associateWith { index ->
+            starTargets.firstOrNull { (directions[index] dot it.second) >= samePhotoStar }?.first
+        }
         val labels = matches.entries.sortedBy { it.key }.mapNotNull { (index, match) ->
-            names[index]?.let { PhotoStarLabel(match.first.x, match.first.y, it) }
+            names[index]?.let { name ->
+                PhotoStarLabel(match.first.x, match.first.y, name, index, directions[index], matchedTargets[index])
+            }
         }.sortedBy { it.name.startsWith("HIP ") }
         val figures = photoSkyFigures(directions, matches.mapValues { it.value.first })
-        val (deepSkyTargets, starTargets) = photoFixedTargets
         val objects = deepSkyTargets.mapNotNull { (target, direction) ->
             plate.imagePoint(direction, width, height)?.let { PhotoSkyObject(target, it) }
         }
-        val namedStars = starTargets.mapNotNullTo(mutableSetOf()) { (target, direction) ->
-            target.takeIf { matches.keys.any { (directions[it] dot direction) >= samePhotoStar } }
-        }
+        val namedStars = matchedTargets.values.filterNotNullTo(mutableSetOf())
         return PhotoStarSolution(plate.centre, matches.size, labels, figures, objects, namedStars)
     }
 }
 
-private class NearbyPhotoStars(private val stars: List<StarRay>, indices: Iterable<Int>, tolerance: Double) {
-    private val inOrder = indices.sortedBy { stars[it].x }.toIntArray()
-    private val x = DoubleArray(inOrder.size) { stars[inOrder[it]].x }
+/**
+ * A match within the angular tolerance is at most one chord away on each axis.
+ * Index every XY cell touched by that box, then test the original 3D dot product.
+ * Each cell retains the former X ordering, including the tie-break for equal scores.
+ */
+internal class NearbyPhotoStars(private val stars: List<StarRay>, indices: Iterable<Int>, tolerance: Double) {
     private val limit = cos(Math.toRadians(tolerance))
     private val chord = 2 * sin(Math.toRadians(tolerance) * 0.5)
+    private val starts = IntArray(SIDE * SIDE + 1)
+    private val entries: IntArray
 
-    fun find(direction: StarRay): Int {
-        val minimum = direction.x - chord
-        val maximum = direction.x + chord
-        var i = x.binarySearch(minimum).let { if (it >= 0) it else -it - 1 }
+    init {
+        val sorted = indices.sortedBy { stars[it].x }
+        for (index in sorted) forCells(stars[index]) { starts[it + 1]++ }
+        for (i in 1 until starts.size) starts[i] += starts[i - 1]
+        entries = IntArray(starts.last())
+        val next = starts.copyOf()
+        for (index in sorted) forCells(stars[index]) { entries[next[it]++] = index }
+    }
+
+    private fun cell(value: Double) = ((value + 1.0) * (SIDE / 2)).toInt().coerceIn(0, SIDE - 1)
+
+    private inline fun forCells(star: StarRay, add: (Int) -> Unit) {
+        for (y in cell(star.y - chord)..cell(star.y + chord)) {
+            for (x in cell(star.x - chord)..cell(star.x + chord)) add(y * SIDE + x)
+        }
+    }
+
+    fun find(direction: StarRay) = find(direction.x, direction.y, direction.z)
+
+    fun find(x: Double, y: Double, z: Double): Int {
+        val cell = cell(y) * SIDE + cell(x)
         var best = limit
         var index = -1
-        while (i < x.size && x[i] <= maximum) {
-            val star = inOrder[i++]
-            val dot = direction dot stars[star]
+        for (i in starts[cell] until starts[cell + 1]) {
+            val star = entries[i]
+            val ray = stars[star]
+            val dot = x * ray.x + y * ray.y + z * ray.z
             if (dot > best) { best = dot; index = star }
         }
         return index
     }
+
+    private companion object { const val SIDE = 128 }
 }

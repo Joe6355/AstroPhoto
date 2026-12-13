@@ -21,6 +21,39 @@ class PhotoStarMatcherTest {
     private val patterns = PhotoStarPatterns.read(File(assets, PhotoStarPatterns.ASSET).inputStream(), directions.size)
     private val matcher = PhotoStarMatcher(directions, patterns, directions.indices.associateWith(Int::toString))
 
+    @Test fun scalarProjectionsPreserveTheOriginalRayAndBasisArithmetic() {
+        val random = Random(901)
+        repeat(1000) {
+            val p = PhotoPoint(random.nextFloat(), random.nextFloat())
+            val f = random.nextDouble(300.0, 4_000.0)
+            val x = directions.random(random)
+            val second = directions.random(random)
+            val y = (second - x * (second dot x)).unit()
+            val z = x cross y
+            val basis = StarBasis(x, second)
+            val ray = StarRay((p.x - 0.5) * width / f, (0.5 - p.y) * height / f, -1.0).unit()
+            assertEquals(ray, p.ray(width, height, f))
+            assertEquals(StarRay(ray dot x, ray dot y, ray dot z), basis.coordinates(ray))
+            assertEquals(x * ray.x + y * ray.y + z * ray.z, basis.direction(ray))
+        }
+    }
+
+    @Test fun spatialIndexMatchesAnExhaustiveSearchAcrossCellBoundariesAndPoles() {
+        val random = Random(82)
+        val stars = directions.take(1200) + listOf(StarRay(0.0, 0.0, 1.0), StarRay(0.0, 0.0, -1.0))
+        val ordered = stars.indices.sortedBy { stars[it].x }
+        val tolerance = 0.28
+        val index = NearbyPhotoStars(stars, ordered, tolerance)
+        val limit = cos(Math.toRadians(tolerance))
+        for (star in stars) {
+            val probe = (star + StarRay(random.nextDouble(-0.006, 0.006),
+                random.nextDouble(-0.006, 0.006), random.nextDouble(-0.006, 0.006))).unit()
+            val nearest = ordered.maxBy { probe dot stars[it] }
+            val expected = if ((probe dot stars[nearest]) > limit) nearest else -1
+            assertEquals(expected, index.find(probe))
+        }
+    }
+
     @Test fun recognisesAPhotoWithoutExifAndLabelsOnlyMeasuredPositions() {
         val centre = skyRay(218.0, 52.0)
         val right = (centre cross StarRay(0.0, 0.0, 1.0)).unit()

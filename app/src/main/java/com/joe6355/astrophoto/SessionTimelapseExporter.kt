@@ -24,7 +24,7 @@ import android.util.Log
 import android.view.Surface
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -37,6 +37,7 @@ import java.nio.FloatBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -97,8 +98,21 @@ class SessionTimelapseExporter internal constructor(
         session: SessionSummary,
         fps: Int,
         onProgress: suspend (SessionTimelapseProgress) -> Unit = {}
-    ): Result<SessionTimelapseResult> = withContext(Dispatchers.IO) {
-        guardedSessionOperation(session.folderName) {
+    ): Result<SessionTimelapseResult> {
+        // EGL contexts are thread-local. A suspending progress callback must resume
+        // on the encoder thread, including during cancellation and cleanup.
+        val encoder = Executors.newSingleThreadExecutor { Thread(it, "AstroTimelapse") }
+        return encoder.asCoroutineDispatcher().use { dispatcher ->
+            withContext(dispatcher) { exportOnEncoderThread(session, fps, onProgress) }
+        }
+    }
+
+    private suspend fun exportOnEncoderThread(
+        session: SessionSummary,
+        fps: Int,
+        onProgress: suspend (SessionTimelapseProgress) -> Unit
+    ): Result<SessionTimelapseResult> {
+        return guardedSessionOperation(session.folderName) {
             require(fps in SUPPORTED_FPS) {
                 "Поддерживается ${SUPPORTED_FPS.sorted().joinToString()} кадров/с"
             }
@@ -111,14 +125,15 @@ class SessionTimelapseExporter internal constructor(
                 "Для таймлапса нужно минимум $MIN_FRAME_COUNT подходящих JPEG-кадра"
             }
 
-            val firstSize = readOrientedJpegDimensions { openFrame(frames.first()) }
+            val firstHeader = readJpegHeader { openFrame(frames.first()) }
                 ?: error("Не удалось прочитать первый JPEG-кадр")
-            val (width, height) = timelapseOutputSize(firstSize.first, firstSize.second)
+            val (width, height) = timelapseOutputSize(firstHeader.width, firstHeader.height)
             val destination = createDestination(session)
             val sizeBytes = publishSessionTimelapse(
                 write = {
                     encode(
                         frames = frames,
+                        firstHeader = firstHeader,
                         width = width,
                         height = height,
                         fps = fps,
@@ -152,6 +167,7 @@ class SessionTimelapseExporter internal constructor(
 
     private suspend fun encode(
         frames: List<SessionFrame>,
+        firstHeader: JpegHeader,
         width: Int,
         height: Int,
         fps: Int,
@@ -178,29 +194,33 @@ class SessionTimelapseExporter internal constructor(
             codecStarted = true
             inputSurface.makeCurrent()
             renderer = BitmapRenderer()
-            targetBitmap = createBitmap(width, height)
-            val canvas = Canvas(targetBitmap)
+            var canvas: Canvas? = null
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
             val bufferInfo = MediaCodec.BufferInfo()
             var trackIndex = -1
 
             frames.forEachIndexed { index, frame ->
                 currentCoroutineContext().ensureActive()
-                val dimensions = readOrientedJpegDimensions { openFrame(frame) }
-                    ?: error("Не удалось прочитать ${frame.fileName}")
-                val sampleSize = decodeSampleSize(
-                    dimensions.first,
-                    dimensions.second,
-                    width,
-                    height
-                )
-                val decoded = decodeOrientedJpeg(
-                    openStream = { openFrame(frame) },
-                    sampleSize = sampleSize
-                ) ?: error("Не удалось декодировать ${frame.fileName}")
+                val decoded = if (index == 0) {
+                    val sample = decodeSampleSize(firstHeader.width, firstHeader.height, width, height)
+                    decodeOrientedJpeg({ openFrame(frame) }, sample, firstHeader.orientation)
+                } else {
+                    decodeSampledOrientedJpeg({ openFrame(frame) }) { header ->
+                        decodeSampleSize(header.width, header.height, width, height)
+                    }
+                } ?: error("Не удалось декодировать ${frame.fileName}")
                 try {
-                    drawFittedFrame(canvas, targetBitmap, decoded, paint)
-                    renderer.draw(targetBitmap)
+                    // Preserve Canvas colour conversion and letterboxing for non-matching sources.
+                    if (decoded.width == width && decoded.height == height &&
+                        decoded.config == Bitmap.Config.ARGB_8888 && !decoded.hasAlpha() &&
+                        decoded.colorSpace?.isSrgb == true && decoded.rowBytes == width * 4) {
+                        renderer.draw(decoded)
+                    } else {
+                        val target = targetBitmap ?: createBitmap(width, height).also { targetBitmap = it }
+                        val fitted = canvas ?: Canvas(target).also { canvas = it }
+                        drawFittedFrame(fitted, target, decoded, paint)
+                        renderer.draw(target)
+                    }
                     inputSurface.setPresentationTime(index * 1_000_000_000L / fps)
                     inputSurface.swapBuffers()
                 } finally {
@@ -575,6 +595,7 @@ private class BitmapRenderer {
     private val texture = IntArray(1)
     private val positionLocation: Int
     private val textureLocation: Int
+    private var textureAllocated = false
 
     init {
         program = GLES20.glCreateProgram().also { value ->
@@ -600,7 +621,13 @@ private class BitmapRenderer {
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture[0])
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        // Every upload has the same output dimensions and RGBA format.
+        if (textureAllocated) {
+            GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bitmap)
+        } else {
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            textureAllocated = true
+        }
         vertices.position(0)
         GLES20.glEnableVertexAttribArray(positionLocation)
         GLES20.glVertexAttribPointer(positionLocation, 2, GLES20.GL_FLOAT, false, 4 * 4, vertices)
@@ -608,7 +635,7 @@ private class BitmapRenderer {
         GLES20.glEnableVertexAttribArray(textureLocation)
         GLES20.glVertexAttribPointer(textureLocation, 2, GLES20.GL_FLOAT, false, 4 * 4, vertices)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glFinish()
+        // eglSwapBuffers submits the commands. A glFinish here serializes the GPU and decoder.
     }
 
     fun release() {

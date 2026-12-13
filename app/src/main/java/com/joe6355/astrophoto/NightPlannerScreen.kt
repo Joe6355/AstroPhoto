@@ -85,7 +85,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     }
     val localClock = now.atZone(ZoneId.systemDefault())
     val (above, below) = remember(place, now) {
-        PlannerTarget.entries.map { it to targetPosition(it, place, now) }.partition { (_, position) -> position.altitude >= 0 }
+        plannerPositions(place, now).partition { (_, position) -> position.altitude >= 0 }
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         AstroTopBar("План съёмки", onBack = onBack)
@@ -148,8 +148,7 @@ internal fun PlannerTargetRow(target: PlannerTarget, hint: String?, onClick: (Pl
             if (hint != null) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
         }
-        Text("›", Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.headlineSmall)
+        AstroChevron(Modifier.padding(start = 12.dp))
     }
 }
 

@@ -25,21 +25,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.joe6355.astrophoto.ui.animateSectionSize
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +65,8 @@ import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroScaffold
 import com.joe6355.astrophoto.ui.AstroSpacing
 import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.theme.statusColor
+import com.joe6355.astrophoto.ui.theme.warning
 
 enum class SelfCheckStatus(val title: String, val color: Color) {
     OK("ОК", AstroColors.Success),
@@ -111,6 +112,7 @@ data class SelfCheckReport(
     val activeSession: String = "не выбрана"
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SelfCheckScreen(
     cameraPermissionGranted: Boolean,
@@ -150,12 +152,12 @@ fun SelfCheckScreen(
 
     val overallStatus = when {
         report.items.any { it.status == SelfCheckStatus.ERROR } ->
-            "Есть ошибки" to AstroColors.Error
+            "Есть ошибки" to MaterialTheme.colorScheme.error
         report.items.any { it.status == SelfCheckStatus.WARNING } ->
-            "Есть предупреждения" to AstroColors.Warning
+            "Есть предупреждения" to MaterialTheme.colorScheme.warning
         report.checkedAtMillis > 0L ->
-            "Готово к съёмке" to AstroColors.Success
-        else -> "Самопроверка не запускалась" to AstroColors.TextSecondary
+            "Готово к съёмке" to MaterialTheme.colorScheme.tertiary
+        else -> "Самопроверка не запускалась" to MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     AstroScaffold(title = "Самопроверка", onBack = onBack) {
@@ -198,7 +200,8 @@ fun SelfCheckScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
+                    .animateSectionSize()
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                         expandedId = if (expanded) null else item.id
                     },
                 colors = CardDefaults.cardColors(
@@ -206,19 +209,22 @@ fun SelfCheckScreen(
                 )
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        maxItemsInEachRow = if (LocalDensity.current.fontScale >= 1.3f) 1 else 2
                     ) {
                         Text(
                             text = item.id.title,
+                            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = item.status.title,
-                            color = item.status.color,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                            color = MaterialTheme.colorScheme.statusColor(item.status.color),
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -226,19 +232,19 @@ fun SelfCheckScreen(
                         Text(
                             text = item.details,
                             modifier = Modifier.padding(top = 8.dp),
-                            color = AstroColors.TextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         item.recommendation?.let {
                             Text(
                                 text = it,
                                 modifier = Modifier.padding(top = 6.dp),
-                                color = AstroColors.Warning
+                                color = MaterialTheme.colorScheme.warning
                             )
                         }
                         when (item.id) {
                             SelfCheckId.CAMERA_PERMISSION -> {
                                 if (!cameraPermissionGranted) {
-                                    Button(
+                                    AstroPrimaryButton(
                                         onClick = onRequestCameraPermission,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -250,7 +256,7 @@ fun SelfCheckScreen(
                                 }
                             }
                             SelfCheckId.SOUND -> {
-                                Button(
+                                AstroPrimaryButton(
                                     onClick = {
                                         message = playSelfCheckSound()
                                     },
@@ -263,7 +269,7 @@ fun SelfCheckScreen(
                                 }
                             }
                             SelfCheckId.VIBRATION -> {
-                                Button(
+                                AstroPrimaryButton(
                                     onClick = {
                                         message = playSelfCheckVibration(context)
                                     },
@@ -283,7 +289,7 @@ fun SelfCheckScreen(
         }
 
         item {
-            Button(
+            AstroPrimaryButton(
                 onClick = {
                     val text = formatSelfCheckReport(
                         context = context,
@@ -317,9 +323,9 @@ fun SelfCheckScreen(
                         it.contains("выполнен") ||
                         it.contains("проигран")
                     ) {
-                        AstroColors.Success
+                        MaterialTheme.colorScheme.tertiary
                     } else {
-                        AstroColors.Error
+                        MaterialTheme.colorScheme.error
                     }
                 )
             }

@@ -71,7 +71,7 @@ class NightPlannerScreenTest {
         compose.onNodeWithTag("finder-feed").assertTextContains("без доступа", substring = true)
         compose.onNodeWithTag("finder-preview").assertDoesNotExist()
         compose.onNodeWithText("Включить камеру").performScrollTo().performClick()
-        compose.onNodeWithText("К съёмке").performScrollTo().performClick()
+        compose.onNodeWithText("К съёмке").assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertTrue(requested)
             assertEquals(SkyGuide(place, PlannerTarget.PLEIADES), cameraGuide)
@@ -106,7 +106,9 @@ class NightPlannerScreenTest {
         compose.onNodeWithText("Карта неба").performClick()
         compose.onNodeWithContentDescription("Карта за телефоном").performClick()
         compose.onNodeWithTag("live-sky-map").assertIsDisplayed()
-        compose.onNodeWithTag("map-target-POLARIS").performClick()
+        // Leaving live tracking keeps the current sensor heading, which varies by device.
+        compose.onNodeWithText("На север").performClick()
+        compose.onNodeWithTag("map-target-POLARIS").assertIsDisplayed().performClick()
         compose.onNodeWithTag("finder-feed").assertTextContains("без доступа", substring = true)
         compose.onNode(hasText("Полярная звезда") and !hasClickAction()).assertIsDisplayed()
     }

@@ -18,14 +18,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.launch
 import kotlin.math.abs
+import com.joe6355.astrophoto.ui.AstroTextButton
+import com.joe6355.astrophoto.ui.AstroPagerButton
 
 /** A fitted image leaves one-finger drags for the pager. Zoom gestures stay anchored at the fingers. */
 internal suspend fun PointerInputScope.detectGalleryTransforms(viewport: () -> PhotoViewport, apply: (PhotoViewport) -> Unit) {
@@ -57,12 +56,12 @@ internal suspend fun PointerInputScope.detectGalleryTransforms(viewport: () -> P
 }
 
 @Composable
-internal fun SavedPhotoGallery(photos: List<PhotoJournalMatch>, initialKey: String, target: PlannerTarget,
-                              onSelection: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun SavedPhotoGallery(photos: List<PhotoJournalMatch>, initialKey: String, target: PlannerTarget?,
+                              onSelection: (String) -> Unit, onRelatedGallery: ((RelatedGallery) -> Unit)? = null,
+                              onDismiss: () -> Unit) {
     val initialIndex = photos.indexOfFirst { it.key == initialKey }.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = initialIndex) { photos.size }
-    val scope = rememberCoroutineScope()
-    val layers = rememberPhotoLayers(target, target)
+    val layers = rememberPhotoLayers(target ?: photos, target, startEnabled = target?.body == null)
     val exposure = rememberSaveable(target) { mutableFloatStateOf(0f) }
     val onSettled by rememberUpdatedState(onSelection)
     LaunchedEffect(photos) {
@@ -74,17 +73,14 @@ internal fun SavedPhotoGallery(photos: List<PhotoJournalMatch>, initialKey: Stri
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.testTag("gallery-back")) { Text("Мои кадры") }
-                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.weight(1f)) {
+                        AstroTextButton(onClick = onDismiss, modifier = Modifier.testTag("gallery-back")) { Text("Мои кадры") }
+                    }
                     if (photos.size > 1) {
-                        IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
-                            enabled = pager.currentPage > 0 && !pager.isScrollInProgress,
-                            modifier = Modifier.semantics { contentDescription = "Предыдущий кадр" }) { Text("‹", style = MaterialTheme.typography.headlineSmall) }
+                        AstroPagerButton(pager, forward = false)
                         Text("${pager.currentPage + 1} / ${photos.size}", Modifier.testTag("gallery-position"),
                             style = MaterialTheme.typography.labelLarge)
-                        IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
-                            enabled = pager.currentPage < photos.lastIndex && !pager.isScrollInProgress,
-                            modifier = Modifier.semantics { contentDescription = "Следующий кадр" }) { Text("›", style = MaterialTheme.typography.headlineSmall) }
+                        AstroPagerButton(pager, forward = true)
                     }
                 }
                 Text(current.frameTitle, Modifier.testTag("gallery-title"), style = MaterialTheme.typography.titleLarge,
@@ -96,7 +92,7 @@ internal fun SavedPhotoGallery(photos: List<PhotoJournalMatch>, initialKey: Stri
                     val photo = photos[page].photo
                     PhotoViewer(photo, Modifier.fillMaxSize(), remember(photo) { PhotoViewState(exposure) },
                         annotateStars = true, initialTarget = target, layers = layers, inPager = photos.size > 1,
-                        activePage = page == pager.settledPage)
+                        activePage = page == pager.settledPage, onRelatedGallery = onRelatedGallery)
                 }
             }
         }

@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +37,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,10 +45,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import com.joe6355.astrophoto.ui.AstroChevron
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroSlider
+import com.joe6355.astrophoto.ui.AstroTextButton
+import com.joe6355.astrophoto.ui.theme.statusSurface
+import com.joe6355.astrophoto.ui.theme.warning
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -69,12 +74,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.joe6355.astrophoto.ui.theme.AstroColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.TimeoutCancellationException
@@ -1089,6 +1094,7 @@ internal fun CameraScreen(
         }
     }
 
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
     Box(
         modifier = Modifier.fillMaxSize()
     ) {
@@ -1198,7 +1204,8 @@ internal fun CameraScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                    .onSizeChanged { topBarHeightPx = it.height },
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shape = MaterialTheme.shapes.small
@@ -1211,7 +1218,7 @@ internal fun CameraScreen(
                             .padding(end = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = ::handleBack) {
+                        AstroTextButton(onClick = ::handleBack) {
                             Text("Назад", color = MaterialTheme.colorScheme.onSurface)
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -1242,7 +1249,7 @@ internal fun CameraScreen(
                     }
                     if (activeGuide != null && showSkyMarker && capabilities?.supportsJpegCapture == true) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = ::alignGuideFromTestShot, enabled = !captureBusy && finderFrame.value != null,
+                            AstroTextButton(onClick = ::alignGuideFromTestShot, enabled = !captureBusy && finderFrame.value != null,
                                 modifier = Modifier.testTag("camera-star-frame-alignment")) {
                                 Text("Уточнить по кадру")
                             }
@@ -1268,9 +1275,9 @@ internal fun CameraScreen(
                     )
                 }
             }
-            if (histogramEnabled || histogramError != null) {
+            if (panelAnchor != CameraPanelAnchor.EXPANDED && (histogramEnabled || histogramError != null)) {
                 HistogramOverlay(
-                    analysis = liveExposureAnalysis,
+                    latestAnalysis = { liveExposureAnalysis },
                     error = histogramError,
                     expanded = histogramExpanded,
                     onToggleExpanded = { histogramExpanded = !histogramExpanded },
@@ -1292,6 +1299,7 @@ internal fun CameraScreen(
             anchor = panelAnchor,
             onAnchorChanged = { panelAnchor = it },
             summary = panelSummary,
+            topBarHeightPx = topBarHeightPx,
             modifier = Modifier.fillMaxSize(),
             collapsedContent = {
                 Column(Modifier.fillMaxWidth(),
@@ -1540,7 +1548,7 @@ internal fun CameraScreen(
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { quickParameter = null }) { Text("Готово") } }
+                confirmButton = { AstroTextButton(onClick = { quickParameter = null }) { Text("Готово") } }
             )
         }
 
@@ -1592,7 +1600,7 @@ internal fun CameraScreen(
                     }
                 },
                 confirmButton = {
-                    Button(
+                    AstroPrimaryButton(
                         onClick = {
                             seriesConfirmationVisible = false
                             requestSeriesStartAfterTestCheck()
@@ -1602,7 +1610,7 @@ internal fun CameraScreen(
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { seriesConfirmationVisible = false }) {
+                    AstroTextButton(onClick = { seriesConfirmationVisible = false }) {
                         Text("Отмена")
                     }
                 }
@@ -1618,7 +1626,7 @@ internal fun CameraScreen(
                     Text("Есть риск пересвета. Всё равно начать серию?")
                 },
                 confirmButton = {
-                    Button(
+                    AstroPrimaryButton(
                         onClick = {
                             seriesExposureDialogVisible = false
                             proceedSeriesStart()
@@ -1628,7 +1636,7 @@ internal fun CameraScreen(
                     }
                 },
                 dismissButton = {
-                    TextButton(
+                    AstroTextButton(
                         onClick = {
                             seriesExposureDialogVisible = false
                         }
@@ -1699,7 +1707,7 @@ internal fun ContextHelpTitle(
             },
             fontWeight = FontWeight.SemiBold
         )
-        TextButton(onClick = { onHelp(topic) }) {
+        AstroTextButton(onClick = { onHelp(topic) }) {
             Text("?")
         }
     }
@@ -1855,20 +1863,21 @@ internal fun ManualControlsPanel(
                 style = MaterialTheme.typography.bodyLarge
             )
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
+                AstroPrimaryButton(
                     onClick = onNewSession,
                     enabled = !controlsLocked,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 ) {
                     Text("Новая сессия")
                 }
-                TextButton(
+                AstroTextButton(
                     onClick = onFinishSession,
                     enabled = !controlsLocked && currentSessionName != null,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 ) {
                     Text("Завершить")
                 }
@@ -1878,7 +1887,7 @@ internal fun ManualControlsPanel(
                     text = status,
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = AstroColors.Success
+                    color = MaterialTheme.colorScheme.tertiary
                 )
             }
             com.joe6355.astrophoto.ui.AstroExpandableSection(
@@ -1896,7 +1905,7 @@ internal fun ManualControlsPanel(
                 text = "Астрорежим: JPEG, ∞, длинная выдержка, серия кадров",
                 modifier = Modifier.padding(top = 4.dp),
                 style = MaterialTheme.typography.bodyMedium,
-                color = AstroColors.TextSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             FilterChip(
                 selected = histogramEnabled,
@@ -1910,19 +1919,20 @@ internal fun ManualControlsPanel(
                 text = "Лёгкий анализ яркости live preview.",
                 modifier = Modifier.padding(top = 3.dp),
                 style = MaterialTheme.typography.bodySmall,
-                color = AstroColors.TextSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            TextButton(
+            AstroTextButton(
                 onClick = { presetsExpanded = !presetsExpanded },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp)
             ) {
-                Text(if (presetsExpanded) "Готовые пресеты ˅" else "Готовые пресеты ˄")
+                Text("Готовые пресеты")
+                AstroChevron(Modifier.padding(start = 8.dp), angle = if (presetsExpanded) -90f else 90f)
             }
             if (presetsExpanded) {
                 CAMERA_PRESETS.forEach { preset ->
-                    TextButton(
+                    AstroTextButton(
                         onClick = { onPresetSelected(preset) },
                         enabled = !controlsLocked,
                         modifier = Modifier.fillMaxWidth()
@@ -1931,12 +1941,12 @@ internal fun ManualControlsPanel(
                             Text(
                                 text = preset.name,
                                 fontWeight = FontWeight.SemiBold,
-                                color = AstroColors.TextPrimary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = preset.description,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = AstroColors.TextSecondary
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1976,7 +1986,7 @@ internal fun ManualControlsPanel(
                     text = warning,
                     modifier = Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = AstroColors.Warning
+                    color = MaterialTheme.colorScheme.warning
                 )
             }
             if (controlsLocked) {
@@ -1985,7 +1995,7 @@ internal fun ManualControlsPanel(
                     modifier = Modifier.padding(top = 10.dp),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = AstroColors.Warning
+                    color = MaterialTheme.colorScheme.warning
                 )
             }
 
@@ -2067,7 +2077,7 @@ internal fun ManualControlsPanel(
                 Text(
                     text = seriesAction,
                     modifier = Modifier.padding(top = 4.dp),
-                    color = AstroColors.Secondary
+                    color = MaterialTheme.colorScheme.secondary
                 )
                 Row(
                     modifier = Modifier
@@ -2086,10 +2096,10 @@ internal fun ManualControlsPanel(
                     Text(
                         text = seriesRemainingLabel(seriesRemainingMillis),
                         style = MaterialTheme.typography.bodySmall,
-                        color = AstroColors.TextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Button(
+                AstroPrimaryButton(
                     onClick = onSeriesStop,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2099,7 +2109,7 @@ internal fun ManualControlsPanel(
                     Text("Остановить")
                 }
             } else {
-                Button(
+                AstroPrimaryButton(
                     onClick = onSeriesStart,
                     enabled = !isCapturing &&
                         !darkFramesRunning &&
@@ -2118,9 +2128,9 @@ internal fun ManualControlsPanel(
                     modifier = Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (message.startsWith("Ошибка")) {
-                        AstroColors.Error
+                        MaterialTheme.colorScheme.error
                     } else {
-                        AstroColors.Success
+                        MaterialTheme.colorScheme.tertiary
                     }
                 )
             }
@@ -2137,7 +2147,7 @@ internal fun ManualControlsPanel(
                     "Тёмные кадры снимаются с теми же ISO, выдержкой и фокусом.",
                 modifier = Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.bodyMedium,
-                color = AstroColors.TextSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = "Количество тёмных кадров",
@@ -2164,7 +2174,7 @@ internal fun ManualControlsPanel(
                     text = "0 — не снимать тёмные кадры",
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (darkFramesRunning) {
@@ -2177,7 +2187,7 @@ internal fun ManualControlsPanel(
                 Text(
                     text = darkFramesAction,
                     modifier = Modifier.padding(top = 4.dp),
-                    color = AstroColors.Secondary
+                    color = MaterialTheme.colorScheme.secondary
                 )
                 LinearProgressIndicator(
                     progress = {
@@ -2187,7 +2197,7 @@ internal fun ManualControlsPanel(
                         .fillMaxWidth()
                         .padding(top = 8.dp)
                 )
-                Button(
+                AstroPrimaryButton(
                     onClick = onDarkFramesStop,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2197,7 +2207,7 @@ internal fun ManualControlsPanel(
                     Text("Остановить")
                 }
             } else {
-                Button(
+                AstroPrimaryButton(
                     onClick = onDarkFramesStart,
                     enabled = !isCapturing &&
                         !seriesRunning &&
@@ -2217,9 +2227,9 @@ internal fun ManualControlsPanel(
                     modifier = Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (message.startsWith("Ошибка")) {
-                        AstroColors.Error
+                        MaterialTheme.colorScheme.error
                     } else {
-                        AstroColors.Success
+                        MaterialTheme.colorScheme.tertiary
                     }
                 )
             }
@@ -2227,7 +2237,7 @@ internal fun ManualControlsPanel(
                 text = "Используйте их позже для вычитания шума.",
                 modifier = Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.bodySmall,
-                color = AstroColors.TextSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             CameraControlSectionTitle("Экспозиция")
@@ -2243,13 +2253,13 @@ internal fun ManualControlsPanel(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                TextButton(onClick = { helpTopic = HelpTopic.EXPOSURE }) {
+                AstroTextButton(onClick = { helpTopic = HelpTopic.EXPOSURE }) {
                     Text("?")
                 }
                 Text(
                     text = "Листайте →",
                     style = MaterialTheme.typography.bodySmall,
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Row(
@@ -2293,7 +2303,7 @@ internal fun ManualControlsPanel(
                     },
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (exposureRange != null && exposureRange.first < exposureRange.last) {
@@ -2315,7 +2325,7 @@ internal fun ManualControlsPanel(
                     text = warning,
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = AstroColors.Warning
+                    color = MaterialTheme.colorScheme.warning
                 )
             }
             FilterChip(
@@ -2336,7 +2346,7 @@ internal fun ManualControlsPanel(
                         "preview остаётся быстрым.",
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else if (!applyLongExposureToPreview && exposureTimeNs > 1_000_000_000L) {
                 Text(
@@ -2345,7 +2355,7 @@ internal fun ManualControlsPanel(
                         "в строке «Фактически».",
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -2361,13 +2371,13 @@ internal fun ManualControlsPanel(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                TextButton(onClick = { helpTopic = HelpTopic.ISO }) {
+                AstroTextButton(onClick = { helpTopic = HelpTopic.ISO }) {
                     Text("?")
                 }
                 Text(
                     text = "Листайте →",
                     style = MaterialTheme.typography.bodySmall,
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Row(
@@ -2394,9 +2404,9 @@ internal fun ManualControlsPanel(
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (manualCaptureResultMatchesRequest(result)) {
-                        AstroColors.Success
+                        MaterialTheme.colorScheme.tertiary
                     } else {
-                        AstroColors.Warning
+                        MaterialTheme.colorScheme.warning
                     }
                 )
             }
@@ -2428,12 +2438,12 @@ internal fun ManualControlsPanel(
                     Text(
                         "ISO ${isoRange.first}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = AstroColors.TextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         "ISO ${isoRange.last}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = AstroColors.TextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 capabilities.sensorIsoRange?.last
@@ -2444,7 +2454,7 @@ internal fun ManualControlsPanel(
                                 "дополнительное цифровое усиление Camera2.",
                             modifier = Modifier.padding(top = 4.dp),
                             style = MaterialTheme.typography.bodySmall,
-                            color = AstroColors.TextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
             }
@@ -2507,9 +2517,9 @@ internal fun ManualControlsPanel(
                         modifier = Modifier.padding(top = 4.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (storageInfo?.criticallyLow == true) {
-                            AstroColors.Error
+                            MaterialTheme.colorScheme.error
                         } else {
-                            AstroColors.TextSecondary
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
                     if (storageInfo?.criticallyLow == true) {
@@ -2517,7 +2527,7 @@ internal fun ManualControlsPanel(
                             text = "Мало места",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = AstroColors.Error
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                     storageInfo?.takeIf { it.estimatedBytes > 0L }?.let { estimate ->
@@ -2533,9 +2543,9 @@ internal fun ManualControlsPanel(
                             }",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (estimate.mayBeInsufficient) {
-                                AstroColors.Warning
+                                MaterialTheme.colorScheme.warning
                             } else {
-                                AstroColors.Success
+                                MaterialTheme.colorScheme.tertiary
                             }
                         )
                     }
@@ -2602,7 +2612,7 @@ internal fun CompactCapturePanel(
                         modifier = Modifier
                             .fillMaxWidth()
                     )
-                    Button(
+                    AstroPrimaryButton(
                         onClick = onDarkFramesStop,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2647,7 +2657,7 @@ internal fun CompactCapturePanel(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Button(
+                    AstroPrimaryButton(
                         onClick = onSeriesStop,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2699,14 +2709,13 @@ internal fun CompactCapturePanel(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Button(
+                    AstroPrimaryButton(
                         onClick = if (captureMode == UiCaptureMode.SINGLE) {
                             onSingleCapture
                         } else {
                             onSeriesStart
                         },
                         enabled = formatAvailable,
-                        shape = MaterialTheme.shapes.small,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2722,7 +2731,7 @@ internal fun CompactCapturePanel(
                         )
                     }
                     if (seriesCompletedFrames > 0 || darkFramesCompleted > 0) {
-                        TextButton(onClick = onOpenResults) { Text("К обработке →") }
+                        AstroTextButton(onClick = onOpenResults) { Text("К обработке →") }
                     }
                     val status = if (captureMode == UiCaptureMode.SINGLE) {
                         captureStatus
@@ -2769,7 +2778,7 @@ internal fun PresetDialog(
                     Text(
                         text = warning,
                         modifier = Modifier.padding(top = 10.dp),
-                        color = AstroColors.Warning,
+                        color = MaterialTheme.colorScheme.warning,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -2789,14 +2798,14 @@ internal fun PresetDialog(
                         Text(
                             text = "Часть значений адаптирована под ваш телефон.",
                             modifier = Modifier.padding(top = 10.dp),
-                            color = AstroColors.Warning
+                            color = MaterialTheme.colorScheme.warning
                         )
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
+            AstroPrimaryButton(
                 onClick = onApply,
                 enabled = adaptedPreset != null
             ) {
@@ -2804,7 +2813,7 @@ internal fun PresetDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AstroTextButton(onClick = onDismiss) {
                 Text("Отмена")
             }
         }
@@ -2868,17 +2877,17 @@ internal fun SessionDialog(
                     text = "Если имя пустое, оно будет создано автоматически.",
                     modifier = Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         confirmButton = {
-            Button(onClick = onCreate) {
+            AstroPrimaryButton(onClick = onCreate) {
                 Text("Создать")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            AstroTextButton(onClick = onDismiss) {
                 Text("Отмена")
             }
         }
@@ -2888,18 +2897,18 @@ internal fun SessionDialog(
 @Composable
 internal fun WarningCard(message: String) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = AstroColors.WarningSurface)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.statusSurface(MaterialTheme.colorScheme.warning))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = "Обратите внимание",
                 fontWeight = FontWeight.Bold,
-                color = AstroColors.Warning
+                color = MaterialTheme.colorScheme.warning
             )
             Text(
                 text = message,
                 modifier = Modifier.padding(top = 6.dp),
-                color = AstroColors.Warning
+                color = MaterialTheme.colorScheme.warning
             )
         }
     }
@@ -2910,7 +2919,7 @@ internal fun DiagnosticCard(row: DiagnosticRow) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = AstroColors.TextPrimary
+            contentColor = MaterialTheme.colorScheme.onSurface
         )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -2919,7 +2928,7 @@ internal fun DiagnosticCard(row: DiagnosticRow) {
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = AstroColors.TextPrimary
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = row.value,
@@ -2930,16 +2939,16 @@ internal fun DiagnosticCard(row: DiagnosticRow) {
                 fontWeight = FontWeight.Bold,
                 softWrap = true,
                 color = when (row.isSupported) {
-                    true -> AstroColors.Success
-                    false -> AstroColors.Error
-                    null -> AstroColors.Secondary
+                    true -> MaterialTheme.colorScheme.tertiary
+                    false -> MaterialTheme.colorScheme.error
+                    null -> MaterialTheme.colorScheme.secondary
                 }
             )
             Text(
                 text = row.description,
                 modifier = Modifier.padding(top = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
-                color = AstroColors.TextSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

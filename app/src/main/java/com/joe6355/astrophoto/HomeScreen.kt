@@ -65,7 +65,8 @@ fun AstroHomeScreen(
     val heroAccent = if (light) AstroColors.Primary else MaterialTheme.colorScheme.primary
     BoxWithConstraints(modifier.fillMaxSize().safeDrawingPadding()) {
         val density = LocalDensity.current
-        val wide = maxWidth >= 700.dp && maxHeight >= 420.dp
+        val compactLandscape = maxWidth >= 500.dp && maxHeight < 420.dp && density.fontScale <= 1.3f
+        val wide = compactLandscape || (maxWidth >= 700.dp && maxHeight >= 420.dp)
         var supportingHeight by remember { mutableIntStateOf(0) }
         var heroHeaderHeight by remember { mutableIntStateOf(0) }
         val heroContentTopPadding = maxOf(76.dp, with(density) { heroHeaderHeight.toDp() } + 10.dp)
@@ -85,7 +86,7 @@ fun AstroHomeScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("AstroPhoto", Modifier.align(Alignment.CenterVertically),
                             style = MaterialTheme.typography.titleSmall, color = heroText)
-                        androidx.compose.material3.TextButton(onClick = { sceneIndex = (sceneIndex + 1) % OrbitScene.entries.size },
+                        AstroTextButton(onClick = { sceneIndex = (sceneIndex + 1) % OrbitScene.entries.size },
                             modifier = Modifier.align(Alignment.CenterVertically).testTag("home-scene-switch")) {
                             Text("${scene.label} ›", color = heroAccent, style = MaterialTheme.typography.labelSmall)
                         }
@@ -110,9 +111,9 @@ fun AstroHomeScreen(
                 ) {
                 Column {
                     AstroPrimaryButton("Начать съёмку", onOpenCamera,
-                        Modifier.fillMaxWidth().testTag(AstroTestTags.HomePrimaryAction))
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(AstroTestTags.HomePrimaryAction))
                     onOpenPlanner?.let {
-                        AstroSecondaryButton("План съёмки", it, Modifier.fillMaxWidth().padding(top = 6.dp))
+                        AstroSecondaryButton("План съёмки", it, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 52.dp))
                     }
                     FlowRow(Modifier.fillMaxWidth().testTag(AstroTestTags.HomeSecondaryNavigation),
                         horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -159,10 +160,10 @@ fun AstroHomeScreen(
             item {
                 val panel = Modifier.fillMaxWidth().testTag(AstroTestTags.HomeMainContent)
                 if (wide) {
-                    Row(panel, horizontalArrangement = Arrangement.spacedBy(24.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        hero(Modifier.weight(1.15f))
-                        actions(Modifier.weight(0.85f))
+                    Row(panel, horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 16.dp else 24.dp),
+                        verticalAlignment = if (compactLandscape) Alignment.Top else Alignment.CenterVertically) {
+                        hero(Modifier.weight(if (compactLandscape) 1f else 1.15f))
+                        actions(Modifier.weight(if (compactLandscape) 1f else 0.85f))
                     }
                 } else {
                     Column(panel, verticalArrangement = Arrangement.spacedBy(16.dp)) {

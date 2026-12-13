@@ -30,7 +30,7 @@ class SessionAlbumDeviceTest {
     private val session = SessionSummary(folder, name, path, 0, 6, 0, 0L, "")
     private var resultAds = 0
 
-    private fun openAlbum(count: Int = 6) {
+    private fun openAlbum(count: Int = 6, transitionsEnabled: Boolean = true) {
         assumeTrue(Build.VERSION.SDK_INT >= 29)
         val sky = File.createTempFile("album-", ".jpg", context.cacheDir)
         val jpeg = try { makeStarField(context, sky); sky.readBytes() } finally { sky.delete() }
@@ -46,7 +46,7 @@ class SessionAlbumDeviceTest {
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
         }
         compose.setContent {
-            AstroPhotoTheme {
+            AstroPhotoTheme(transitionsEnabled = transitionsEnabled) {
                 SessionDetailsScreen(session.copy(lightsJpeg = count), {}, {}, {}, {}, {},
                     onShowResultAd = { source ->
                         assertTrue(source.isAttachedToWindow && source.hasWindowFocus())
@@ -100,6 +100,18 @@ class SessionAlbumDeviceTest {
         compose.onNodeWithTag("session-details-list").assertIsDisplayed()
     }
 
+    @Test fun instantPanelsKeepAlbumNavigationAndDismissalAvailable() {
+        openAlbum(transitionsEnabled = false)
+        compose.onNodeWithContentDescription("Меню сессии").performClick()
+        compose.onNodeWithText("Сведения о съёмке").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Закрыть").performClick()
+        compose.onNodeWithText("Улучшить фото").performClick()
+        waitFor("Доступно кадров: 6")
+        compose.onNodeWithText("Создать снимок").performScrollTo().assertIsEnabled()
+        pressBack()
+        compose.onNodeWithText("Все 6").assertIsDisplayed()
+    }
+
     @Test fun onlyCompletedScanRequestsAnAdOnce() {
         openAlbum()
         compose.onNodeWithText("Распознать объекты").performClick()
@@ -151,6 +163,11 @@ class SessionAlbumDeviceTest {
         compose.onNodeWithText("OFF").performScrollTo().performClick()
         compose.onNodeWithText("Сложить JPEG").performScrollTo().performClick()
         waitFor("Редактор")
+        compose.onNodeWithText("Не удалось прочитать изображение").assertDoesNotExist()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithContentDescription("После обработки").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("После обработки").assertIsDisplayed()
         pressBack()
         waitFor("Результаты обработки")
         pressBack()
@@ -174,6 +191,8 @@ class SessionAlbumDeviceTest {
         compose.onNodeWithText("Отмена").performClick()
         compose.onNodeWithContentDescription("Меню сессии").performClick()
         compose.onNodeWithText("Удалить сессию").performClick()
+        compose.onNodeWithText("Удалить сессию?").assertIsDisplayed()
+        compose.onNode(hasText(name) and hasAnyAncestor(isDialog())).assertIsDisplayed()
         compose.onNodeWithText("Продолжить").assertIsDisplayed()
         compose.onNodeWithText("Отмена").performClick()
         compose.onNodeWithTag("session-details-list").assertIsDisplayed()

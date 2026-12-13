@@ -44,7 +44,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.joe6355.astrophoto.ui.AstroTextButton
 import com.joe6355.astrophoto.ui.AstroTopBar
+import com.joe6355.astrophoto.ui.screenEntrance
+import io.github.cosinekitty.astronomy.Refraction
+import io.github.cosinekitty.astronomy.Time
+import io.github.cosinekitty.astronomy.Topocentric
+import io.github.cosinekitty.astronomy.Vector
+import io.github.cosinekitty.astronomy.horizon
+import io.github.cosinekitty.astronomy.rotationEqjEqd
 import java.time.Instant
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -67,12 +75,28 @@ private data class SkyMapSegment(val target: PlannerTarget, val start: Offset, v
     }
 }
 
+internal fun PhotoMarker.positionAt(place: PlannerPlace, now: Instant): Topocentric = when (this) {
+    is PhotoSkyObject -> targetPosition(target, place, now)
+    is PhotoStarLabel -> {
+        val time = Time.fromMillisecondsSince1970(now.toEpochMilli())
+        val eq = rotationEqjEqd(time).rotate(Vector(direction.x, direction.y, direction.z, time)).toEquatorial()
+        horizon(time, place.observer, eq.ra, eq.dec, Refraction.None)
+    }
+}
+
 @Composable
 internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderCorrection?,
-                          onBack: () -> Unit, onAim: (PlannerTarget) -> Unit) {
-    var followPhone by rememberSaveable { mutableStateOf(true) }
-    var azimuth by rememberSaveable { mutableDoubleStateOf(0.0) }
-    var altitude by rememberSaveable { mutableDoubleStateOf(35.0) }
+                          onBack: () -> Unit, onAim: ((PlannerTarget) -> Unit)? = null, focus: PhotoMarker? = null) {
+    val pin = remember(focus, place, now) { focus?.positionAt(place, now) }
+    var followPhone by rememberSaveable { mutableStateOf(pin == null) }
+    var azimuth by rememberSaveable { mutableDoubleStateOf(pin?.azimuth ?: 0.0) }
+    var altitude by rememberSaveable { mutableDoubleStateOf(pin?.altitude ?: 35.0) }
+    fun centreOn(position: Topocentric) {
+        followPhone = false
+        azimuth = position.azimuth
+        altitude = position.altitude
+    }
+    val selectTarget: (PlannerTarget) -> Unit = onAim ?: { centreOn(targetPosition(it, place, now)) }
     val resumed = finderResumed()
     val attitude = rememberFinderAttitude(resumed && followPhone)
     val liveRotation = attitude.guideRotation(correction)
@@ -89,15 +113,41 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderC
     val turns = if (live) LocalView.current.display?.rotation ?: 0 else 0
     val orientation = liveRotation ?: remember(azimuth, altitude) { finderOrientation(azimuth, altitude) }
     val magneticDeclination = if (live) declination else 0.0
-    val stars = remember(place, now) { skyMapStars(place, now).filter { (_, position) -> position.altitude >= 0 } }
-    val targets = remember(place, now) { PlannerTarget.entries.map { it to targetPosition(it, place, now) }
+    val showBelow = pin != null && pin.altitude < 0
+    val stars = remember(place, now, showBelow) {
+        skyMapStars(place, now).filter { (_, position) -> showBelow || position.altitude >= 0 }
+    }
+    val targets = remember(place, now) { plannerPositions(place, now)
         .filter { (_, position) -> position.altitude >= 0 } }
-    val figures = remember { PlannerTarget.entries.filter { it.pattern != null } }
+    val edges = remember {
+        buildList {
+            PlannerTarget.entries.forEach { target ->
+                target.pattern?.outlines?.forEach { outline ->
+                    for (i in 1 until outline.size) add(Triple(target, outline[i - 1], outline[i]))
+                }
+            }
+        }
+    }
     val accent = MaterialTheme.colorScheme.primary
     val ink = MaterialTheme.colorScheme.onSurface
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize().screenEntrance("map")) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            AstroTopBar("Карта неба", onBack = onBack)
+            AstroTopBar("Карта неба", onBack = onBack, iconBack = pin != null) {
+                if (!followPhone) AstroTextButton("На север", {
+                    azimuth = 0.0
+                    altitude = 35.0
+                })
+            }
+            if (pin != null && focus != null) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).testTag("photo-map-focus")) {
+                        Text(focus.title, color = accent, style = MaterialTheme.typography.titleMedium)
+                        val status = if (showBelow) "Сейчас под горизонтом" else "Высота сейчас"
+                        Text("${place.name} · $status ${pin.altitude.roundToInt()}°", style = MaterialTheme.typography.bodySmall)
+                    }
+                    AstroTextButton(onClick = { centreOn(pin) }) { Text("В центр") }
+                }
+            }
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
@@ -126,20 +176,19 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderC
                         ?.let { centre + it }
 
                 val starPoints = stars.mapNotNull { (star, at) -> point(at.azimuth, at.altitude)?.let { star.id to (star to it) } }.toMap()
-                val targetPoints = targets.mapNotNull { (target, at) -> point(at.azimuth, at.altitude)?.let { target to it } }
+                val targetPoints = targets.mapNotNull { (target, at) ->
+                    if (target == focus?.target) null else point(at.azimuth, at.altitude)?.let { target to it }
+                }
                     .filter { (_, position) -> position.x in 0f..width && position.y in 0f..height }
-                val segments = figures.flatMap { target ->
-                    checkNotNull(target.pattern).outlines.flatMap { outline ->
-                        outline.zipWithNext().mapNotNull { (from, to) ->
-                            val start = starPoints[from]?.second
-                            val end = starPoints[to]?.second
-                            if (start != null && end != null) SkyMapSegment(target, start, end) else null
-                        }
-                    }
+                val segments = edges.mapNotNull { (target, from, to) ->
+                    val start = starPoints[from]?.second
+                    val end = starPoints[to]?.second
+                    if (start != null && end != null) SkyMapSegment(target, start, end) else null
                 }
                 val currentTargets by rememberUpdatedState(targetPoints)
                 val currentSegments by rememberUpdatedState(segments)
-                val currentAim by rememberUpdatedState(onAim)
+                val currentAim by rememberUpdatedState(selectTarget)
+                val pinnedPoint = pin?.let { point(it.azimuth, it.altitude) }
                 val pointHitRadius = with(density) { 16.dp.toPx() }
                 val lineHitRadius = with(density) { 12.dp.toPx() }
                 Canvas(Modifier.matchParentSize()
@@ -172,14 +221,44 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderC
                         val radius = if (target.pattern == null) 5.dp else 7.dp
                         drawCircle(accent, radius.toPx(), position, style = Stroke(1.3.dp.toPx()))
                     }
+                    pinnedPoint?.let {
+                        drawCircle(accent.copy(alpha = .32f), 14.dp.toPx(), it)
+                        drawCircle(accent, 12.dp.toPx(), it, style = Stroke(2.dp.toPx()))
+                        drawCircle(ink, 2.dp.toPx(), it)
+                    }
                     if (live) drawFinderCrosshair(ink)
                 }
-                val labelSpace = minOf(maxWidth, 136.dp)
+                val labelSeparation = 4.dp
+                val labelLimit = if (maxWidth >= 280.dp) (maxWidth - labelSeparation) / 2 else maxWidth
+                val labelSpace = minOf(labelLimit, maxOf(136.dp, 90.dp * density.fontScale))
                 val labelWidth = with(density) { labelSpace.toPx() }
-                val labelHeight = with(density) { 44.dp.toPx() }
+                val lineHeight = MaterialTheme.typography.labelMedium.lineHeight
+                val labelHeight = with(density) { maxOf(48.dp.toPx(), 2 * lineHeight.toPx() + 10.dp.toPx()) }
                 val labelGap = with(density) { 10.dp.toPx() }
+                val separation = with(density) { labelSeparation.toPx() }
                 val drawnLabels = mutableListOf<Offset>()
-                val labelOrder = compareByDescending<Pair<PlannerTarget, Offset>> { it.first.pattern != null }
+                val pinClearance = with(density) { 16.dp.toPx() }
+                if (focus != null && pin != null && pinnedPoint != null &&
+                    pinnedPoint.x in 0f..width && pinnedPoint.y in 0f..height) {
+                    val left = (pinnedPoint.x - labelWidth / 2).coerceIn(0f, (width - labelWidth).coerceAtLeast(0f))
+                    val desiredTop = if (pinnedPoint.y >= labelHeight + pinClearance)
+                        pinnedPoint.y - labelHeight - pinClearance else pinnedPoint.y + pinClearance
+                    val top = desiredTop.coerceIn(0f, (height - labelHeight).coerceAtLeast(0f))
+                    drawnLabels += Offset(left, top)
+                    Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                        .width(labelSpace).heightIn(min = 48.dp).testTag("photo-map-pin")
+                        .clickable(role = Role.Button) { centreOn(pin) }, contentAlignment = Alignment.Center) {
+                        Surface(shape = MaterialTheme.shapes.small, color = accent) {
+                            Text(focus.name, Modifier.padding(horizontal = 10.dp, vertical = 5.dp), maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimary)
+                        }
+                    }
+                }
+                // A label at the centre must not disappear behind a more distant constellation.
+                val labelOrder = compareByDescending<Pair<PlannerTarget, Offset>> { (_, position) ->
+                    (position - centre).getDistanceSquared() <= pointHitRadius * pointHitRadius
+                }.thenByDescending { it.first.pattern != null }
                     .thenBy { (_, position) -> (position - centre).getDistanceSquared() }
                 targetPoints.sortedWith(labelOrder).forEach { (target, position) ->
                     val top = (position.y - labelHeight / 2).coerceIn(0f, (height - labelHeight).coerceAtLeast(0f))
@@ -188,14 +267,19 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderC
                         val candidate = (if (right) position.x + labelGap else position.x - labelGap - labelWidth)
                             .coerceIn(0f, (width - labelWidth).coerceAtLeast(0f))
                         (candidate to right).takeIf {
-                            drawnLabels.none { abs(it.x - candidate) < labelWidth && abs(it.y - top) < labelHeight }
+                            (pinnedPoint == null || pinnedPoint.x !in candidate - pinClearance..candidate + labelWidth + pinClearance ||
+                                pinnedPoint.y !in top - pinClearance..top + labelHeight + pinClearance) &&
+                            drawnLabels.none {
+                                abs(it.x - candidate) < labelWidth + separation &&
+                                    abs(it.y - top) < labelHeight + separation
+                            }
                         }
                     } ?: return@forEach
                     drawnLabels += Offset(left, top)
                     Box(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.width(labelSpace),
                         contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd) {
-                        Box(Modifier.heightIn(min = 44.dp).testTag("map-target-${target.name}")
-                            .clickable(role = Role.Button) { onAim(target) }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.heightIn(min = 48.dp).testTag("map-target-${target.name}")
+                            .clickable(role = Role.Button) { selectTarget(target) }, contentAlignment = Alignment.Center) {
                             Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .88f),
                                 shape = MaterialTheme.shapes.small) {
                                 Text(target.label, Modifier.padding(horizontal = 8.dp, vertical = 5.dp), maxLines = 2,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.Button
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
@@ -53,6 +54,25 @@ class CameraSettingsPanelTest {
 
     @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<AstroUiTestActivity>()
+
+    @Test
+    fun histogramUpdatesOnlyItsOwnContentWhenPreviewSamplesArrive() {
+        val samples = mutableStateOf<ExposureAnalysis?>(null)
+        val parentUpdates = AtomicInteger()
+        composeRule.setContent {
+            AstroPhotoTheme {
+                SideEffect { parentUpdates.incrementAndGet() }
+                HistogramOverlay({ samples.value }, error = null, expanded = false, onToggleExpanded = {})
+            }
+        }
+        composeRule.onNodeWithText("Экспозиция: ожидание…").assertIsDisplayed()
+        val before = composeRule.runOnIdle { parentUpdates.get() }
+        for (status in listOf(ExposureStatus.TOO_DARK, ExposureStatus.OK, ExposureStatus.OVEREXPOSED)) {
+            composeRule.runOnIdle { samples.value = ExposureAnalysis(70f, 20f, 0f, listOf(.5f, 1f), status) }
+            composeRule.onNodeWithText(status.displayTitle()).assertIsDisplayed()
+        }
+        composeRule.runOnIdle { assertEquals(before, parentUpdates.get()) }
+    }
 
     @Test
     fun handleTapExpandsPanel() {

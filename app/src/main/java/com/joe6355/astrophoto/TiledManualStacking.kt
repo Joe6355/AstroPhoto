@@ -71,15 +71,34 @@ internal object TiledManualStacking {
             require(darkCrop == null || (darkCrop.left >= 0 && darkCrop.top >= 0 &&
                 darkCrop.right <= masterDark.width && darkCrop.bottom <= masterDark.height))
         }
+        // For unmasked averages the channel sum is an integer in 0..255*N.
+        // Tabulate the exact same Double division and Float transfer once per sum.
+        val averageEntries = if (mode == ManualAlignedStackMode.AVERAGE && frames.size <= 500 &&
+            coverage?.report?.sampleLevelFilteringApplied != true) 255 * frames.size + 1 else 0
         val tile = budget.chooseTile(region.width, region.height, region.width, 32,
             argbBuffers = if (robust) frames.size + 5 else 11, floatBuffers = 0,
-            residentBytes = maxOf(width, masterDark?.width ?: 0) * 160L + frames.size * 64L + 256L * 1024)
+            residentBytes = maxOf(width, masterDark?.width ?: 0) * 160L + frames.size * 64L +
+                256L * 1024)
         budget.requireAcceptedTile(tile, "manual-stack")
         val reference = frames.firstOrNull { it.originalFrameIndex == referenceOriginalFrameIndex }
         require(coverage?.report?.sampleLevelFilteringApplied != true || reference != null) {
             "Sensor-mask fallback requires the accepted reference frame"
         }
         val fallbackFrame = reference ?: frames.first()
+        val spareBytes = budget.safeWorkingBudgetBytes - tile.estimatedBytes
+        val averages = FloatArray(if (averageEntries * 4L <= spareBytes) averageEntries else 0) {
+            SrgbTransfer.srgbToLinear((it.toDouble() / frames.size / 255.0).toFloat())
+        }
+        val capacity = tile.tileWidth * tile.tileHeight
+        val allSamples = if (robust) Array(frames.size) { IntArray(capacity) } else null
+        val redSum = if (!robust) DoubleArray(capacity) else null
+        val greenSum = if (!robust) DoubleArray(capacity) else null
+        val blueSum = if (!robust) DoubleArray(capacity) else null
+        val validCounts = IntArray(capacity)
+        val scratch = IntArray(capacity)
+        val output = LongArray(capacity)
+        val samples = IntArray(frames.size)
+        val channels = Array(3) { IntArray(frames.size) }
         store.createTemporaryWriter("manual-integrated", region.width, region.height).use { writer ->
             masterDark?.let { FileBackedImageReader(it, cachedRows = 2) }.use { dark ->
                 FileBackedImageReader(fallbackFrame.image, cachedRows = 2).use { fallback ->
@@ -89,12 +108,12 @@ internal object TiledManualStacking {
                             val tw = minOf(tile.tileWidth, region.width - left)
                             val th = minOf(tile.tileHeight, region.height - top)
                             val count = tw * th
-                            val allSamples = if (robust) Array(frames.size) { IntArray(count) } else null
-                            val redSum = if (!robust) DoubleArray(count) else null
-                            val greenSum = if (!robust) DoubleArray(count) else null
-                            val blueSum = if (!robust) DoubleArray(count) else null
-                            val validCounts = IntArray(count)
-                            val scratch = IntArray(count)
+                            if (!robust) {
+                                redSum!!.fill(0.0, 0, count)
+                                greenSum!!.fill(0.0, 0, count)
+                                blueSum!!.fill(0.0, 0, count)
+                                validCounts.fill(0, 0, count)
+                            }
                             frames.forEachIndexed { frameIndex, frame ->
                                 currentCoroutineContext().ensureActive()
                                 val pixels = allSamples?.get(frameIndex) ?: scratch
@@ -126,9 +145,6 @@ internal object TiledManualStacking {
                                     validCounts[index]++
                                 }
                             }
-                            val output = LongArray(count)
-                            val samples = IntArray(frames.size)
-                            val channels = Array(3) { IntArray(frames.size) }
                             for (y in 0 until th) {
                                 currentCoroutineContext().ensureActive()
                                 for (x in 0 until tw) {
@@ -155,6 +171,11 @@ internal object TiledManualStacking {
                                         }
                                         mode == ManualAlignedStackMode.MEDIAN -> medianLinearRgbPixel(samples, channels, valid)
                                         mode == ManualAlignedStackMode.SIGMA -> sigmaClipLinearRgbPixel(samples, channels, valid, sigma)
+                                        averages.isNotEmpty() && valid == frames.size -> LinearRgb16.pack(
+                                            averages[redSum!![index].toInt()],
+                                            averages[greenSum!![index].toInt()],
+                                            averages[blueSum!![index].toInt()]
+                                        )
                                         else -> LinearRgb16.pack(
                                             SrgbTransfer.srgbToLinear((checkNotNull(redSum)[index] / valid / 255.0).toFloat()),
                                             SrgbTransfer.srgbToLinear((checkNotNull(greenSum)[index] / valid / 255.0).toFloat()),

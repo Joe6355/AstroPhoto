@@ -12,41 +12,48 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import java.util.Locale
+import com.joe6355.astrophoto.ui.animateSectionSize
 import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.theme.statusColor
 
 @Composable
 fun HistogramOverlay(
-    analysis: ExposureAnalysis?,
+    latestAnalysis: () -> ExposureAnalysis?,
     error: String?,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
     Surface(
         modifier = modifier
             .width(220.dp)
-            .clickable(onClick = onToggleExpanded),
-        color = Color.Black.copy(alpha = 0.68f),
-        contentColor = Color.White,
-        shape = MaterialTheme.shapes.medium
+            .clickable(
+                onClick = onToggleExpanded,
+                role = Role.Button,
+                onClickLabel = if (expanded) "Свернуть гистограмму" else "Развернуть гистограмму"
+            ),
+        color = colors.surface.copy(alpha = 0.94f),
+        contentColor = colors.onSurface,
+        shape = MaterialTheme.shapes.small
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        // Only this overlay observes changes to the preview samples.
+        val analysis = latestAnalysis()
+        Column(modifier = Modifier.animateSectionSize().padding(10.dp)) {
             Text(
-                text = error ?: analysis?.status?.let {
-                    "Экспозиция • ${it.displayTitle()}"
-                } ?: "Экспозиция: ожидание…",
+                text = error ?: analysis?.status?.displayTitle() ?: "Экспозиция: ожидание…",
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (error != null) {
-                AstroColors.Error
-                } else {
-                analysis?.status?.displayColor() ?: AstroColors.TextSecondary
+                color = when {
+                    error != null -> colors.error
+                    analysis != null -> colors.statusColor(analysis.status.displayColor())
+                    else -> colors.onSurfaceVariant
                 }
             )
             HistogramCanvas(
@@ -67,17 +74,17 @@ fun HistogramOverlay(
                             analysis.highlightPercent
                         )
                     } else {
-                        "Данные preview ещё не получены"
+                        "Пока нет данных предпросмотра"
                     },
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
                     text = error ?: analysis?.status?.hint()
-                        ?: "Ожидание live-анализа.",
+                        ?: "Ожидание анализа…",
                     modifier = Modifier.padding(top = 5.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = AstroColors.TextSecondary
+                    color = colors.onSurfaceVariant
                 )
             }
         }
@@ -89,13 +96,14 @@ private fun HistogramCanvas(
     bins: List<Float>,
     modifier: Modifier = Modifier
 ) {
+    val barColor = MaterialTheme.colorScheme.secondary
     Canvas(modifier = modifier) {
         if (bins.isEmpty()) return@Canvas
         val barWidth = size.width / bins.size
         bins.forEachIndexed { index, value ->
             val height = size.height * value.coerceIn(0f, 1f)
             drawLine(
-                            color = AstroColors.Secondary,
+                color = barColor,
                 start = Offset(
                     x = index * barWidth + barWidth / 2f,
                     y = size.height
@@ -126,7 +134,7 @@ fun ExposureStatus.hint(): String = when (this) {
     ExposureStatus.UNKNOWN -> "Не удалось оценить экспозицию."
 }
 
-private fun ExposureStatus.displayColor(): Color = when (this) {
+private fun ExposureStatus.displayColor() = when (this) {
     ExposureStatus.OK -> AstroColors.Success
     ExposureStatus.TOO_DARK -> AstroColors.Secondary
     ExposureStatus.TOO_BRIGHT -> AstroColors.Warning

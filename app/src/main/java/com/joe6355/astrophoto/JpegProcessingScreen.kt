@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -19,7 +18,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -41,15 +39,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.joe6355.astrophoto.ui.AstroExpandableSection
 import com.joe6355.astrophoto.ui.AstroProgressPanel
 import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroTestTags
-import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.AstroTextButton
+import com.joe6355.astrophoto.ui.theme.statusSurface
+import com.joe6355.astrophoto.ui.theme.warning
 import com.joe6355.astrophoto.processing.jpeg.v2.completion.AutomaticProfileCompletionCoordinator
 import com.joe6355.astrophoto.processing.jpeg.v2.completion.POST_COMPLETION_WARNING
 import com.joe6355.astrophoto.processing.jpeg.v2.completion.appendUniqueResult
@@ -105,9 +103,9 @@ fun ProcessingProfileAvailability(
             ?: "Доступно кадров: $availableFrames",
         modifier = modifier.testTag(AstroTestTags.ProcessingProfileAvailability),
         color = if (unavailableReason == null) {
-            AstroColors.Success
+            MaterialTheme.colorScheme.tertiary
         } else {
-            AstroColors.Warning
+            MaterialTheme.colorScheme.warning
         },
         style = MaterialTheme.typography.bodySmall
     )
@@ -606,7 +604,7 @@ fun JpegStackingBlock(
                     }
                 }
             }
-            sourceError?.let { Text(it, color = AstroColors.Error) }
+            sourceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             if (!stacking && processingUiMode == ProcessingUiMode.MANUAL) {
                 ProcessingModeSelector(processingUiMode, { processingUiMode = it }, enabled = true)
@@ -644,7 +642,7 @@ fun JpegStackingBlock(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ProcessingProfileAvailability(unavailableReason, selectedFrames.size, Modifier.weight(1f))
-                            TextButton(onClick = { helpTopic = HelpTopic.STACKING }) { Text("Подробнее") }
+                            AstroTextButton(onClick = { helpTopic = HelpTopic.STACKING }) { Text("Подробнее") }
                         }
                         ProcessingModeSelector(processingUiMode, { processingUiMode = it }, enabled = true)
                         AstroPrimaryButton("Создать снимок", onClick = { startProfile(profile) },
@@ -655,7 +653,7 @@ fun JpegStackingBlock(
             if (profileResults.isNotEmpty()) {
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = AstroColors.SuccessSurface
+                        containerColor = MaterialTheme.colorScheme.statusSurface(MaterialTheme.colorScheme.tertiary)
                     )
                 ) {
                     Column(
@@ -669,23 +667,23 @@ fun JpegStackingBlock(
                         profileResults.forEach { created ->
                             Text(
                                 text = "• ${created.fileName}",
-                                color = AstroColors.TextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall
                             )
                             created.additionalFiles.forEach { fileName ->
                                 Text(
                                     text = "  + $fileName",
-                                    color = AstroColors.TextSecondary,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
                         }
                         Text(
                             text = "Откройте раздел «Результаты обработки», чтобы сравнить варианты.",
-                            color = AstroColors.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
-                        Button(
+                        AstroPrimaryButton(
                             onClick = onOpenResults,
                             enabled = !stacking,
                             modifier = Modifier
@@ -719,7 +717,7 @@ fun JpegStackingBlock(
             }
             Text(
                 text = "\u0411\u044B\u0441\u0442\u0440\u043E: Average + SAFE alignment. \u041A\u0430\u0447\u0435\u0441\u0442\u0432\u043E: \u043C\u044F\u0433\u043A\u0438\u0439 Astro Stretch \u0438 Safe Dark, \u0435\u0441\u043B\u0438 \u0435\u0441\u0442\u044C dark frames.",
-                color = AstroColors.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
 
@@ -766,7 +764,7 @@ fun JpegStackingBlock(
             }
             Text(
                 text = "Безопасный режим применяет сдвиг только при уверенном совпадении; усиленный оставлен для ручных экспериментов.",
-                color = AstroColors.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
 
@@ -814,7 +812,7 @@ fun JpegStackingBlock(
             }
             Text(
                 text = "Помогает, если телефон немного сдвинулся между кадрами.",
-                color = AstroColors.TextSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Row(
@@ -834,7 +832,7 @@ fun JpegStackingBlock(
             }
             Text(
                 text = "\u041C\u044F\u0433\u043A\u043E \u0432\u044B\u0442\u044F\u0433\u0438\u0432\u0430\u0435\u0442 \u0441\u043B\u0430\u0431\u044B\u0435 \u0437\u0432\u0451\u0437\u0434\u044B. \u0415\u0441\u043B\u0438 \u043D\u0443\u0436\u0435\u043D \u00AB\u0447\u0438\u0441\u0442\u044B\u0439\u00BB stack, \u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u0432\u044B\u043A\u043B.",
-                color = AstroColors.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
 
@@ -868,9 +866,9 @@ fun JpegStackingBlock(
                     Text(
                         text = "Тёмные кадры не найдены. Можно выполнить обычный " +
                             "stacking без вычитания шума.",
-                        color = AstroColors.Warning
+                        color = MaterialTheme.colorScheme.warning
                     )
-                    Button(
+                    AstroPrimaryButton(
                         onClick = {
                             stackingMode = JpegStackingMode.AVERAGE
                             status = "Выбран обычный JPEG stacking"
@@ -885,21 +883,21 @@ fun JpegStackingBlock(
                 } else if (usableDarkFrames.isEmpty()) {
                     Text(
                         text = "Все dark frames помечены как брак",
-                        color = AstroColors.Error
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
             if (medianMode && selectedFrames.size < 3) {
                 Text(
                     text = "Для median желательно хотя бы 3 кадра.",
-                    color = AstroColors.Warning
+                    color = MaterialTheme.colorScheme.warning
                 )
             }
             if (medianMode && selectedFrames.size > MAX_MEDIAN_FRAMES_UI) {
                 Text(
                     text = "Медианная обработка может быть медленной. Будут использованы " +
                         "до $MAX_MEDIAN_FRAMES_UI лучших кадров по качеству звёзд.",
-                    color = AstroColors.Warning
+                    color = MaterialTheme.colorScheme.warning
                 )
             }
             if (sigmaMode) {
@@ -912,7 +910,7 @@ fun JpegStackingBlock(
                         text = "Сигма-клиппинг",
                         fontWeight = FontWeight.SemiBold
                     )
-                    TextButton(
+                    AstroTextButton(
                         onClick = { helpTopic = HelpTopic.STACKING_METHODS }
                     ) {
                         Text("?")
@@ -934,31 +932,31 @@ fun JpegStackingBlock(
                 Text(
                     text = "Меньше sigma — агрессивнее удаление выбросов, " +
                         "больше — мягче.",
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (selectedFrames.size < 4) {
                     Text(
                         text = "Для sigma clipping желательно минимум 4 кадра. " +
                             "Лучше используйте Average или Median.",
-                        color = AstroColors.Warning
+                        color = MaterialTheme.colorScheme.warning
                     )
                 }
                 if (selectedFrames.size > MAX_SIGMA_FRAMES_UI) {
                     Text(
                         text = "Сигма-клиппинг может быть медленным. Будут " +
                             "выбраны до $MAX_SIGMA_FRAMES_UI лучших кадров по качеству звёзд.",
-                        color = AstroColors.Warning
+                        color = MaterialTheme.colorScheme.warning
                     )
                 }
             }
             if (!operationsEnabled) {
                 Text(
                     text = "Сначала завершите текущую операцию",
-                    color = AstroColors.Warning
+                    color = MaterialTheme.colorScheme.warning
                 )
             }
 
-            Button(
+            AstroPrimaryButton(
                 onClick = {
                     when {
                         sourceError != null -> {
@@ -1030,9 +1028,9 @@ fun JpegStackingBlock(
                         it.startsWith("Сохранение") ||
                         it.startsWith("Выравнивание")
                     ) {
-                        AstroColors.Success
+                        MaterialTheme.colorScheme.tertiary
                     } else {
-                        AstroColors.Error
+                        MaterialTheme.colorScheme.error
                     }
                 )
             }
@@ -1041,18 +1039,18 @@ fun JpegStackingBlock(
                 AstroExpandableSection(title = "Технические сведения") {
                     Text(
                         text = stackResult.displayPath,
-                        color = AstroColors.TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
                     stackResult.masterDarkDisplayPath?.let { masterPath ->
                         Text(
                             text = "Мастер тёмного кадра: $masterPath",
-                            color = AstroColors.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
-                Button(
+                AstroPrimaryButton(
                     onClick = {
                         previewLoading = true
                         coroutineScope.launch {
@@ -1092,7 +1090,7 @@ fun JpegStackingBlock(
                 )
             },
             confirmButton = {
-                TextButton(
+                AstroTextButton(
                     onClick = {
                         showSigmaConfirmation = false
                         startStacking()
@@ -1102,7 +1100,7 @@ fun JpegStackingBlock(
                 }
             },
             dismissButton = {
-                TextButton(
+                AstroTextButton(
                     onClick = { showSigmaConfirmation = false }
                 ) {
                     Text("Отмена")
@@ -1125,7 +1123,7 @@ fun JpegStackingBlock(
                 )
             },
             confirmButton = {
-                TextButton(
+                AstroTextButton(
                     onClick = {
                         pendingProfileContinuation = null
                         startProfile(
@@ -1138,7 +1136,7 @@ fun JpegStackingBlock(
                 }
             },
             dismissButton = {
-                TextButton(
+                AstroTextButton(
                     onClick = {
                         pendingProfileContinuation = null
                         status = "Продолжение обработки отменено"
@@ -1187,7 +1185,7 @@ fun JpegStackingBlock(
                     text = result?.fileName.orEmpty(),
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
-                Button(
+                AstroPrimaryButton(
                     onClick = { preview = null },
                     modifier = Modifier
                         .fillMaxWidth()

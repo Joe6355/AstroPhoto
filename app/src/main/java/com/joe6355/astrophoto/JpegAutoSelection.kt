@@ -1,31 +1,23 @@
 package com.joe6355.astrophoto
 
 import androidx.activity.compose.BackHandler
-
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,12 +40,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
-import java.util.Locale
 import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroScaffold
 import com.joe6355.astrophoto.ui.AstroSegmentedControl
 import com.joe6355.astrophoto.ui.AstroSpacing
+import com.joe6355.astrophoto.ui.AstroTextButton
+import com.joe6355.astrophoto.ui.screenEntrance
 import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.theme.statusColor
+import com.joe6355.astrophoto.ui.theme.warning
 import com.joe6355.astrophoto.processing.jpeg.v2.analysis.JpegFrameAnalyzer
 import com.joe6355.astrophoto.processing.jpeg.v2.analysis.ReferenceFrameSelector
 import com.joe6355.astrophoto.processing.jpeg.v2.masking.SkyMaskEstimator
@@ -264,22 +259,12 @@ internal class JpegAutoSelector(private val context: Context) {
         }
     }
 
-    private fun decodeSampled(frame: SessionFrame, maxDimension: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        openFrame(frame)?.use {
-            BitmapFactory.decodeStream(it, null, bounds)
+    private fun decodeSampled(frame: SessionFrame, maxDimension: Int): Bitmap? =
+        decodeSampledOrientedJpeg({ openFrame(frame) }) { header ->
+            var sample = 1
+            while (maxOf(header.width, header.height) / sample > maxDimension) sample *= 2
+            sample
         }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-        var sampleSize = 1
-        while (
-            bounds.outWidth / sampleSize > maxDimension ||
-            bounds.outHeight / sampleSize > maxDimension
-        ) {
-            sampleSize *= 2
-        }
-        return decodeOrientedJpeg({ openFrame(frame) }, sampleSize)
-    }
 
     private fun openFrame(frame: SessionFrame): InputStream? =
         if (frame.contentUri != null) {
@@ -409,7 +394,7 @@ fun JpegAutoSelectionScreen(
     }
     val markableFrames = detectedBad.filterNot { it in protectedFavorites }
 
-    AstroScaffold(title = "Автоотбор JPEG", onBack = onBack) {
+    AstroScaffold(title = "Автоотбор JPEG", modifier = Modifier.screenEntrance("selection"), onBack = onBack) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -502,9 +487,9 @@ fun JpegAutoSelectionScreen(
                     it == "Анализ завершён" ||
                     it.startsWith("Анализ кадра")
                 ) {
-                    AstroColors.Success
+                    MaterialTheme.colorScheme.tertiary
                 } else {
-                    AstroColors.Warning
+                    MaterialTheme.colorScheme.warning
                 }
             )
         }
@@ -514,7 +499,7 @@ fun JpegAutoSelectionScreen(
                     "кадров выглядят сомнительно и не будут автоматически " +
                     "помечены как брак.",
                 modifier = Modifier.padding(top = 8.dp),
-                color = AstroColors.Warning
+                color = MaterialTheme.colorScheme.warning
             )
         }
 
@@ -534,7 +519,7 @@ fun JpegAutoSelectionScreen(
                 }
             }
 
-            Button(
+            AstroPrimaryButton(
                 onClick = {
                     coroutineScope.launch {
                         val keysToMark = markableFrames
@@ -564,7 +549,7 @@ fun JpegAutoSelectionScreen(
             ) {
                 Text("Пометить найденный брак (${markableFrames.size})")
             }
-            TextButton(
+            AstroTextButton(
                 onClick = onBack,
                 enabled = !analyzing,
                 modifier = Modifier.fillMaxWidth()
@@ -594,7 +579,7 @@ private fun AutoAnalysisCard(
                     result.brightness,
                     result.clippedPercent
                 ),
-                color = AstroColors.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
             result.stellarAnalysis?.let { stars ->
@@ -607,13 +592,13 @@ private fun AutoAnalysisCard(
                             stars.medianStarSnr, stars.medianStarEllipticity
                         )
                     } else "Надёжные звёзды не найдены; FWHM недоступен",
-                    color = AstroColors.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
             Text(
                 text = result.status.title,
-                color = result.status.color,
+                color = MaterialTheme.colorScheme.statusColor(result.status.color),
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 4.dp)
             )
@@ -624,7 +609,7 @@ private fun AutoAnalysisCard(
             ) {
                 Text(
                     text = "Избранный кадр: требуется ручная проверка",
-                color = AstroColors.Warning,
+                color = MaterialTheme.colorScheme.warning,
                     style = MaterialTheme.typography.bodySmall
                 )
             }

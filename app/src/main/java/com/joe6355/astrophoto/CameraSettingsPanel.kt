@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.joe6355.astrophoto.ui.AstroPanelHandle
 import com.joe6355.astrophoto.ui.AstroSpacing
 import com.joe6355.astrophoto.ui.AstroTestTags
+import com.joe6355.astrophoto.ui.theme.LocalTransitionsEnabled
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -157,6 +158,7 @@ fun CameraSettingsPanel(
     onAnchorChanged: (CameraPanelAnchor) -> Unit,
     summary: String,
     modifier: Modifier = Modifier,
+    topBarHeightPx: Int = 0,
     collapsedContent: @Composable ColumnScope.() -> Unit,
     expandedContent: @Composable ColumnScope.(androidx.compose.foundation.ScrollState) -> Unit
 ) {
@@ -167,7 +169,9 @@ fun CameraSettingsPanel(
         .onConsumedWindowInsetsChanged { consumedInsets = it }) {
         val density = LocalDensity.current
         val landscape = maxWidth > maxHeight
-        val maximumHeight = maxHeight * if (landscape) 0.94f else 0.82f
+        val preferredHeight = maxHeight * if (landscape) 0.94f else 0.82f
+        val topClearance = with(density) { topBarHeightPx.toDp() } + 20.dp
+        val maximumHeight = minOf(preferredHeight, (maxHeight - topClearance).coerceAtLeast(120.dp))
         val bottomInsetPx = WindowInsets.navigationBars.exclude(consumedInsets).getBottom(density)
         // The running series adds status lines and progress; size the compact panel to fit them.
         val contentHeight = with(density) { (compactContentHeightPx + headerHeightPx + bottomInsetPx).toDp() }
@@ -181,7 +185,8 @@ fun CameraSettingsPanel(
         }
         val draggingState = remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
-        val motion = remember(anchors, scope) { CameraPanelMotion(anchors, anchor, scope) }
+        val animated = LocalTransitionsEnabled.current
+        val motion = remember(anchors, scope, animated) { CameraPanelMotion(anchors, anchor, scope, animated) }
         DisposableEffect(motion) { onDispose { motion.cancelAnimation() } }
         val currentOnAnchorChanged = rememberUpdatedState(onAnchorChanged)
         val currentAnchor = rememberUpdatedState(anchor)
@@ -337,7 +342,8 @@ private fun CameraPanelHeader(
 private class CameraPanelMotion(
     val anchors: CameraPanelAnchors,
     initialAnchor: CameraPanelAnchor,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val animated: Boolean
 ) {
     val offset = mutableFloatStateOf(anchors.offset(initialAnchor))
     private var animationJob: Job? = null
@@ -361,6 +367,10 @@ private class CameraPanelMotion(
             (animationJob?.isActive == true || offset.floatValue == anchors.offset(target))) return
         cancelAnimation()
         animationTarget = target
+        if (!animated) {
+            offset.floatValue = anchors.offset(target)
+            return
+        }
         animationJob = scope.launch {
             animate(offset.floatValue, anchors.offset(target), animationSpec = tween(210)) { value, _ ->
                 offset.floatValue = value

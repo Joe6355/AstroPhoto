@@ -14,3 +14,20 @@ Adapted by selecting objects, converting J2000 positions to decimal hours and de
 
 These adapted catalogue data are licensed under Creative Commons Attribution-ShareAlike 4.0 International.
 https://creativecommons.org/licenses/by-sa/4.0/
+
+Photo object cards - references for rounded distances, visual magnitudes and observing notes:
+HYG v4.1 (stellar data, see star-alignment-catalog-license.txt)
+https://github.com/astronexus/HYG-Database/blob/main/hyg/README.md
+https://science.nasa.gov/exoplanets/stars/
+https://earthsky.org/tonight/ancient-eye-test-relied-on-two-stars-in-big-dipper/
+https://earthsky.org/tonight/use-big-dipper-to-locate-polaris-the-north-star/
+https://www.star-facts.com/alioth/
+https://go-astronomy.com/messier-objects.htm
+https://science.nasa.gov/mission/hubble/science/explore-the-night-sky/hubble-messier-catalog/
+https://science.nasa.gov/mission/hubble/science/explore-the-night-sky/hubble-messier-catalog/messier-82/
+https://science.nasa.gov/photojournal/trifid-nebula/
+https://science.nasa.gov/solar-system/skywatching/night-sky-network/spot-the-young-stars-of-the-hyades-and-pleiades/
+https://spacecatalog.org/object/c041
+https://astrometry.ai/objects/double-cluster/
+https://www.constellation-guide.com/alpha-persei-cluster/
+https://www.constellation-guide.com/coma-star-cluster/

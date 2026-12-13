@@ -6,6 +6,9 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Typeface
 
+internal fun PhotoStarSolution.showCatalogueNumbers(zoom: Float) =
+    zoom >= 1.7f || labels.all { it.name.startsWith("HIP ") }
+
 /** Draws outlines and screen-sized labels at points in the original, unrotated photo. */
 internal class PhotoStarOverlay {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffd3f4ff.toInt() }
@@ -24,11 +27,30 @@ internal class PhotoStarOverlay {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
-    private data class Mark(val point: PointF, val name: String, val dimmed: Boolean = false, val projected: Boolean = false)
+    private data class Mark(val point: PointF, val marker: PhotoMarker, val dimmed: Boolean = false) {
+        val name get() = marker.name
+        val projected get() = marker is PhotoSkyObject
+    }
     private var titleHits = emptyList<Pair<String, RectF>>()
+    private var labelHits = emptyList<Pair<Mark, RectF>>()
+    private var pointHits = emptyList<Mark>()
+    private var unit = 1f
+
+    // Use only geometry from the current draw. A printed name always wins over a nearby marker.
+    fun markerAt(x: Float, y: Float): PhotoMarker? {
+        if (titleHits.any { it.second.contains(x, y) }) return null
+        labelHits.firstOrNull { it.second.contains(x, y) }?.let { return it.first.marker }
+        fun distance(mark: Mark) = PointF.length(x - mark.point.x, y - mark.point.y)
+        pointHits.minByOrNull(::distance)?.takeIf { distance(it) <= 10 * unit }?.let { return it.marker }
+        if (figureAt(x, y) != null) return null
+        fun gap(box: RectF) = PointF.length(x - x.coerceIn(box.left, box.right), y - y.coerceIn(box.top, box.bottom))
+        return labelHits.minByOrNull { gap(it.second) }?.takeIf { gap(it.second) <= 5 * unit }?.first?.marker
+    }
 
     fun figureAt(x: Float, y: Float): String? =
-        titleHits.firstOrNull { (_, bounds) -> bounds.contains(x, y) }?.first
+        titleHits.firstOrNull { (_, bounds) -> bounds.contains(x, y) }?.first ?:
+            titleHits.firstOrNull { (_, b) -> x in b.left - 4 * unit..b.right + 4 * unit &&
+                y in b.top - 4 * unit..b.bottom + 4 * unit }?.first
 
     fun draw(canvas: Canvas, solution: PhotoStarSolution, source: PhotoRegionSource, viewport: PhotoViewport,
         width: Float, height: Float, dp: Float, textSize: Float, selectedFigure: String? = null,
@@ -57,14 +79,14 @@ internal class PhotoStarOverlay {
         val labels = if (includeStars) solution.labels else emptyList()
         val highlighted = solution.figures.firstOrNull { it.name == selectedFigure }
         val selectedPoints = highlighted?.lines.orEmpty().flatMap { listOf(it.start, it.end) }.toSet()
-        val showCatalogueNumbers = viewport.zoom >= 1.7f || labels.all { it.name.startsWith("HIP ") }
+        val showCatalogueNumbers = solution.showCatalogueNumbers(viewport.zoom)
         val objects = if (includeObjects) solution.objects.mapNotNull { obj ->
-            screenPoint(obj.point.x, obj.point.y).takeIf(::isVisible)?.let { Mark(it, obj.name, projected = true) }
+            screenPoint(obj.point.x, obj.point.y).takeIf(::isVisible)?.let { Mark(it, obj) }
         } else emptyList()
         val marks = objects + labels.mapNotNull { label ->
             if (!showCatalogueNumbers && label.name.startsWith("HIP ")) return@mapNotNull null
             screenPoint(label.x, label.y).takeIf(::isVisible)?.let {
-                Mark(it, label.name, highlighted != null && PhotoPoint(label.x, label.y) !in selectedPoints)
+                Mark(it, label, highlighted != null && PhotoPoint(label.x, label.y) !in selectedPoints)
             }
         }
         val figures = solution.figures.map { figure ->
@@ -121,7 +143,9 @@ internal class PhotoStarOverlay {
             )
             placeLabel(choices, titleWidth, titleHeight)?.let { name to it }
         }
-        titleHits = titles.map { (name, box) -> name to RectF(box).apply { inset(-4 * dp, -4 * dp) } }
+        unit = dp
+        titleHits = titles
+        pointHits = marks
 
         fun markInk(mark: Mark): Paint {
             backdrop.alpha = if (mark.dimmed) 100 else 230
@@ -144,6 +168,7 @@ internal class PhotoStarOverlay {
             val box = placeLabel(choices, labelWidth, labelHeight) ?: continue
             placed += mark to box
         }
+        labelHits = placed
         for ((mark, box) in placed) {
             val x = mark.point.x
             val y = mark.point.y

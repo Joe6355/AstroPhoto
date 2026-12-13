@@ -85,11 +85,20 @@ internal class StarBasis(first: StarRay, second: StarRay) {
     private val y = (second - x * (second dot x)).unit()
     private val z = x cross y
 
-    fun coordinates(ray: StarRay) = StarRay(ray dot x, ray dot y, ray dot z)
-    fun direction(coordinates: StarRay) = StarRay(
-        x.x * coordinates.x + y.x * coordinates.y + z.x * coordinates.z,
-        x.y * coordinates.x + y.y * coordinates.y + z.y * coordinates.z,
-        x.z * coordinates.x + y.z * coordinates.y + z.z * coordinates.z
+    fun coordinates(ray: StarRay) = coordinates(ray.x, ray.y, ray.z, ::StarRay)
+    fun direction(coordinates: StarRay) = direction(coordinates.x, coordinates.y, coordinates.z, ::StarRay)
+
+    // Scalar overloads avoid allocating temporary rays for every rejected plate.
+    inline fun <T> coordinates(a: Double, b: Double, c: Double, result: (Double, Double, Double) -> T) = result(
+        a * x.x + b * x.y + c * x.z,
+        a * y.x + b * y.y + c * y.z,
+        a * z.x + b * z.y + c * z.z
+    )
+
+    inline fun <T> direction(a: Double, b: Double, c: Double, result: (Double, Double, Double) -> T) = result(
+        x.x * a + y.x * b + z.x * c,
+        x.y * a + y.y * b + z.y * c,
+        x.z * a + y.z * b + z.z * c
     )
 }
 

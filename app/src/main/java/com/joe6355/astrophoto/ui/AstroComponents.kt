@@ -1,6 +1,7 @@
 package com.joe6355.astrophoto.ui
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -24,10 +25,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,11 +41,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.painterResource
 import com.joe6355.astrophoto.R
+import com.joe6355.astrophoto.ui.theme.LocalTransitionsEnabled
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -51,10 +59,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -66,8 +76,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.joe6355.astrophoto.ui.theme.AstroColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun AstroScaffold(
@@ -75,6 +85,7 @@ fun AstroScaffold(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    contentModifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
@@ -90,7 +101,8 @@ fun AstroScaffold(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .then(contentModifier),
                 content = content
             )
         }
@@ -130,7 +142,7 @@ fun AstroTopBar(
                     text = title,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -140,7 +152,8 @@ fun AstroTopBar(
             Text(
                 text = title,
                 modifier = Modifier.fillMaxWidth().padding(bottom = AstroSpacing.Sm),
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
             )
         }
     }
@@ -153,14 +166,27 @@ fun AstroPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    AstroPrimaryButton(onClick, modifier, enabled) { Text(text) }
+}
+
+@Composable
+internal fun AstroPrimaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: ButtonColors = ButtonDefaults.buttonColors(),
+    contentPadding: PaddingValues = PaddingValues(horizontal = AstroSpacing.Lg, vertical = AstroSpacing.Sm),
+    content: @Composable RowScope.() -> Unit
+) {
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 54.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         shape = MaterialTheme.shapes.small,
-        contentPadding = PaddingValues(horizontal = AstroSpacing.Xl, vertical = 12.dp)
+        colors = colors,
+        contentPadding = contentPadding
     ) {
-        Text(text, textAlign = TextAlign.Center)
+        ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center)) { content() }
     }
 }
 
@@ -176,7 +202,7 @@ fun AstroSecondaryButton(
         enabled = enabled,
         modifier = modifier.heightIn(min = 48.dp),
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant),
         contentPadding = PaddingValues(horizontal = AstroSpacing.Lg, vertical = AstroSpacing.Sm)
     ) {
         Text(text, textAlign = TextAlign.Center)
@@ -190,12 +216,25 @@ fun AstroTextButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    AstroTextButton(onClick, modifier, enabled) { Text(text) }
+}
+
+@Composable
+internal fun AstroTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(AstroSpacing.Sm),
+    content: @Composable RowScope.() -> Unit
+) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        contentPadding = contentPadding,
         modifier = modifier.heightIn(min = 48.dp)
     ) {
-        Text(text, textAlign = TextAlign.Center)
+        ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center)) { content() }
     }
 }
 
@@ -249,9 +288,11 @@ fun <T> AstroSegmentedControl(
     val textStyle = MaterialTheme.typography.labelMedium
     val textMeasurer = rememberTextMeasurer()
     val labels = options.map(label)
-    val widestWordPx = labels.maxOfOrNull {
-        textMeasurer.measure(it, style = textStyle).multiParagraph.minIntrinsicWidth
-    } ?: 0f
+    val widestWordPx = remember(labels, textMeasurer, textStyle) {
+        labels.maxOfOrNull {
+            textMeasurer.measure(it, style = textStyle).multiParagraph.minIntrinsicWidth
+        } ?: 0f
+    }
     val minimumCellWidth = maxOf(
         48.dp,
         with(LocalDensity.current) { widestWordPx.toDp() } + AstroSpacing.Sm * 2 + 1.dp
@@ -285,15 +326,15 @@ fun <T> AstroSegmentedControl(
                                     role = Role.RadioButton
                                 }
                                 .clickable(enabled = enabled) { onSelected(option) },
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
+                            color = when {
+                                !isSelected -> MaterialTheme.colorScheme.surfaceVariant
+                                enabled -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.primaryContainer
                             },
-                            contentColor = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                            contentColor = when {
+                                !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                isSelected -> MaterialTheme.colorScheme.onPrimary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(AstroSpacing.Sm)) {
@@ -346,20 +387,23 @@ fun AstroSettingRow(
     description: String? = null,
     enabled: Boolean = true
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AstroSpacing.Md)
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            description?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Box(modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .clip(MaterialTheme.shapes.small)
+                .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+                .padding(vertical = AstroSpacing.Xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AstroSpacing.Md)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                description?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
@@ -369,18 +413,18 @@ fun AstroInfoRow(
     value: String,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            value,
-            modifier = Modifier.padding(start = AstroSpacing.Lg),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
-        )
+    val style = MaterialTheme.typography.bodyMedium
+    val hint = MaterialTheme.colorScheme.onSurfaceVariant
+    if (LocalDensity.current.fontScale >= 1.3f) {
+        Column(modifier.fillMaxWidth()) {
+            Text(label, style = style, color = hint)
+            Text(value, style = style, fontWeight = FontWeight.Medium)
+        }
+    } else {
+        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AstroSpacing.Md)) {
+            Text(label, Modifier.weight(0.42f), style = style, color = hint)
+            Text(value, Modifier.weight(0.58f), style = style, textAlign = TextAlign.End, fontWeight = FontWeight.Medium)
+        }
     }
 }
 
@@ -449,7 +493,7 @@ fun AstroExpandableSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(tween(200))
+            .animateSectionSize()
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,
@@ -458,9 +502,10 @@ fun AstroExpandableSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable(role = Role.Button) { expanded = !expanded }
                     .heightIn(min = 48.dp)
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = AstroSpacing.Md),
+                    .padding(horizontal = AstroSpacing.Md, vertical = AstroSpacing.Sm),
+                horizontalArrangement = Arrangement.spacedBy(AstroSpacing.Sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
@@ -563,4 +608,43 @@ fun AstroPanelHandle(modifier: Modifier = Modifier) {
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.outline)
     )
+}
+
+@Composable
+internal fun Modifier.animateSectionSize(): Modifier =
+    if (LocalTransitionsEnabled.current) animateContentSize(tween(200)) else this
+
+@Composable
+internal fun AstroChevron(
+    modifier: Modifier = Modifier,
+    angle: Float = 0f,
+    tint: Color = MaterialTheme.colorScheme.primary
+) {
+    val rotation = if (angle != 0f && LocalTransitionsEnabled.current) {
+        animateFloatAsState(angle, tween(180), label = "chevron").value
+    } else angle
+    Icon(painterResource(R.drawable.ic_album_arrow), null, modifier.size(20.dp).rotate(rotation), tint)
+}
+
+@Composable
+internal fun AstroPagerButton(pager: PagerState, forward: Boolean) {
+    val scope = rememberCoroutineScope()
+    val animated = LocalTransitionsEnabled.current
+    val page = pager.currentPage + if (forward) 1 else -1
+    IconButton(
+        enabled = page in 0 until pager.pageCount && !pager.isScrollInProgress,
+        onClick = {
+            scope.launch {
+                if (page in 0 until pager.pageCount) {
+                    if (animated) pager.animateScrollToPage(page) else pager.scrollToPage(page)
+                }
+            }
+        }
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_photo_back),
+            if (forward) "Следующий кадр" else "Предыдущий кадр",
+            Modifier.rotate(if (forward) 180f else 0f)
+        )
+    }
 }

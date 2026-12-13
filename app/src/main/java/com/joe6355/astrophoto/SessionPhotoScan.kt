@@ -137,7 +137,7 @@ internal fun SessionPhotoScanDialog(
             }
         }
         if (status == ScanStatus.READY) {
-            Text("Проверим основные кадры на телефоне без интернета. Снимки, уже добавленные в журнал, пропустим.",
+            Text("Проверим основные кадры без интернета. Обновим старые записи для поиска по звёздам. Кадры с полным списком звёзд пропустим.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             AstroPrimaryButton("Начать", {
                 onPrepareResultAd()

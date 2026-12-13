@@ -153,6 +153,13 @@ fun AppSettingsScreen(
 
             item {
                 AstroExpandableSection(title = "Интерфейс") {
+                    AstroSettingRow(
+                        title = "Плавные переходы",
+                        description = "Анимация экранов, панелей и фона главной",
+                        checked = settings.transitionsEnabled,
+                        onCheckedChange = { onSettingsChanged(settings.copy(transitionsEnabled = it)) },
+                        modifier = Modifier.testTag("settings-transitions")
+                    )
                     Text("Тема приложения", style = MaterialTheme.typography.bodyLarge)
                     AstroSegmentedControl(
                         options = AppThemeMode.entries,

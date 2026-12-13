@@ -62,26 +62,26 @@ class JpegStarDetector {
         // At analysis resolution a real faint PSF can span only a few code values.
         // Keep the local noise and shape requirements; a global six-value floor
         // otherwise removes the moving sky while leaving bright foreground points.
-        val minimumContrast = if (useLocalBackground) 3f else 6f
+        val minimumContrast = if (useLocalBackground) LOCAL_CONTRAST else 6f
         val candidates = mutableListOf<DetectedStar>()
+        val annulus = IntArray(MIN_DIAMETER * MIN_DIAMETER)
 
         for (centerY in ANALYSIS_RADIUS until image.height - ANALYSIS_RADIUS) {
             checkCancelled?.invoke()
             for (centerX in ANALYSIS_RADIUS until image.width - ANALYSIS_RADIUS) {
                 if (!mask.contains(centerX, centerY)) continue
-                if (staticArtifactMask?.contains(centerX.toFloat(), centerY.toFloat()) == true) continue
                 val local = localBackgrounds?.get(
                     (centerY / BACKGROUND_CELL_SIZE) * cellColumns + centerX / BACKGROUND_CELL_SIZE
                 )
                 val candidateNoise = local?.noise ?: noise
-                val candidateThreshold = local?.let {
-                    it.background + maxOf(minimumContrast, it.noise * 2.6f)
-                } ?: threshold
+                val candidateThreshold = local?.threshold ?: threshold
                 val peak = pixelLuminance(image.pixelAt(centerX, centerY))
                 if (peak < candidateThreshold || !isDeterministicLocalMaximum(image, mask, centerX, centerY, peak)) {
                     continue
                 }
+                if (staticArtifactMask?.contains(centerX.toFloat(), centerY.toFloat()) == true) continue
                 analyzeCandidate(
+                    annulus,
                     image,
                     mask,
                     centerX,
@@ -94,15 +94,15 @@ class JpegStarDetector {
             }
         }
 
-        val ranked = candidates.sortedWith(
+        candidates.sortWith(
             compareByDescending<DetectedStar> { it.confidence }
                 .thenByDescending { it.flux }
                 .thenBy { it.y }
                 .thenBy { it.x }
         )
         val distinct = mutableListOf<DetectedStar>()
-        ranked.forEach { candidate ->
-            if (distinct.size >= maxStars) return@forEach
+        for (candidate in candidates) {
+            if (distinct.size >= maxStars) break
             val minimumDistance = maxOf(2f, candidate.width * 0.75f)
             if (distinct.none { kept ->
                     val dx = candidate.x - kept.x
@@ -118,7 +118,9 @@ class JpegStarDetector {
         return JpegStarDetectionResult(distinct, background, noise, confidence)
     }
 
-    private data class BackgroundCell(val background: Float, val noise: Float)
+    private class BackgroundCell(background: Float, val noise: Float) {
+        val threshold = background + maxOf(LOCAL_CONTRAST, noise * 2.6f)
+    }
 
     /** Clouds/gradients in one part of the sky must not set the noise floor for every star. */
     private fun backgroundCells(
@@ -155,6 +157,7 @@ class JpegStarDetector {
     }
 
     private fun analyzeCandidate(
+        annulus: IntArray,
         image: ArgbPixelImage,
         mask: SkyMask,
         centerX: Int,
@@ -164,18 +167,18 @@ class JpegStarDetector {
         allowBroadStars: Boolean,
         minimumContrast: Float
     ): DetectedStar? {
-        val annulus = mutableListOf<Int>()
+        var count = 0
         for (dy in -ANALYSIS_RADIUS..ANALYSIS_RADIUS) for (dx in -ANALYSIS_RADIUS..ANALYSIS_RADIUS) {
             val radiusSquared = dx * dx + dy * dy
             val x = centerX + dx
             val y = centerY + dy
             if (radiusSquared in ANNULUS_INNER_SQUARED..ANNULUS_OUTER_SQUARED && mask.contains(x, y)) {
-                annulus += pixelLuminance(image.pixelAt(x, y))
+                annulus[count++] = pixelLuminance(image.pixelAt(x, y))
             }
         }
-        if (annulus.size < MIN_ANNULUS_PIXELS) return null
-        annulus.sort()
-        val localBackground = annulus[annulus.size / 2].toFloat()
+        if (count < MIN_ANNULUS_PIXELS) return null
+        annulus.sort(0, count)
+        val localBackground = annulus[count / 2].toFloat()
         val peakColor = image.pixelAt(centerX, centerY)
         val peak = pixelLuminance(peakColor).toFloat()
         val contrast = peak - localBackground
@@ -276,13 +279,12 @@ class JpegStarDetector {
     }
 
     private fun isSingleChannelSpike(color: Int, background: Float, contrast: Float): Boolean {
-        val deltas = floatArrayOf(
-            (color ushr 16 and 0xFF) - background,
-            (color ushr 8 and 0xFF) - background,
-            (color and 0xFF) - background
-        ).sortedDescending()
-        return deltas[0] > maxOf(18f, contrast * 0.8f) &&
-            deltas[1] < maxOf(5f, deltas[0] * 0.32f)
+        val r = (color ushr 16 and 0xFF) - background
+        val g = (color ushr 8 and 0xFF) - background
+        val b = (color and 0xFF) - background
+        val largest = maxOf(r, g, b)
+        val second = maxOf(minOf(r, g), minOf(maxOf(r, g), b))
+        return largest > maxOf(18f, contrast * 0.8f) && second < maxOf(5f, largest * 0.32f)
     }
 
     private fun percentile(histogram: IntArray, total: Long, fraction: Float): Int {
@@ -296,6 +298,7 @@ class JpegStarDetector {
     }
 
     companion object {
+        private const val LOCAL_CONTRAST = 3f
         private const val BACKGROUND_CELL_SIZE = 64
         private const val MIN_BACKGROUND_CELL_SAMPLES = 32
         private const val ANALYSIS_RADIUS = 5

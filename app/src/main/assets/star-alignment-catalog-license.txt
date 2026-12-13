@@ -12,3 +12,8 @@ AstroPhoto indexed nearby, non-degenerate J2000 triangles from stars through mag
 5.8, with sides rounded down to half-degree bins. The accompanying name table uses
 HYG common names and HIP numbers, with Russian translations for selected common names.
 Build script: tools/build-star-alignment-catalog.py
+
+photo-star-details.bin is derived from the same HYG v4.1 release, under the same
+CC BY-SA 4.0 licence. After HYG4 and the 32-bit count, each big-endian record
+stores distance in parsecs (float, 0 for missing or unreliable), visual magnitude
+in hundredths (signed short), IAU constellation (3 bytes) and spectrum initial.

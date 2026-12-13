@@ -14,6 +14,7 @@ import com.joe6355.astrophoto.processing.jpeg.v2.output.requireValidPngDimension
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import androidx.exifinterface.media.ExifInterface
+import java.io.IOException
 import java.io.InputStream
 
 enum class JpegOrientation(val swapsDimensions: Boolean) {
@@ -32,19 +33,53 @@ fun orientedDimensions(width: Int, height: Int, orientation: JpegOrientation): P
     return if (orientation.swapsDimensions) height to width else width to height
 }
 
-internal fun readOrientedJpegDimensions(openStream: () -> InputStream?): Pair<Int, Int>? {
+internal data class JpegHeader(val width: Int, val height: Int, val orientation: JpegOrientation)
+
+internal fun readOrientedJpegDimensions(openStream: () -> InputStream?): Pair<Int, Int>? =
+    readJpegHeader(openStream)?.let { it.width to it.height }
+
+internal fun readJpegHeader(openStream: () -> InputStream?): JpegHeader? {
     val orientation = readOrientation(openStream)
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     openStream()?.use { BitmapFactory.decodeStream(it, null, options) }
     if (options.outWidth <= 0 || options.outHeight <= 0) return null
-    return orientedDimensions(options.outWidth, options.outHeight, orientation)
+    val (width, height) = orientedDimensions(options.outWidth, options.outHeight, orientation)
+    return JpegHeader(width, height, orientation)
+}
+
+/**
+ * Keep a single provider stream for EXIF, dimensions and pixels. Restrict rewinding to
+ * a bounded header, falling back to reopening if an unusually large JPEG exceeds it.
+ */
+internal fun decodeSampledOrientedJpeg(
+    openStream: () -> InputStream?,
+    sampleFor: (JpegHeader) -> Int
+): Bitmap? = openStream()?.buffered()?.use { input ->
+    // A decoder may mark or close its view. Only this scope owns the parent mark.
+    val view = object : InputStream() {
+        override fun read() = input.read()
+        override fun read(bytes: ByteArray, offset: Int, count: Int) = input.read(bytes, offset, count)
+        override fun skip(count: Long) = input.skip(count)
+        override fun available() = input.available()
+    }
+    input.mark(128 * 1024)
+    fun rewind(): InputStream? = try {
+        input.reset()
+        view
+    } catch (_: IOException) {
+        openStream()
+    }
+    val header = readJpegHeader(::rewind) ?: return@use null
+    decodeOrientedJpeg({
+        rewind().also { if (it === view) input.mark(0) }
+    }, sampleFor(header), header.orientation)
 }
 
 internal fun decodeOrientedJpeg(
     openStream: () -> InputStream?,
-    sampleSize: Int = 1
+    sampleSize: Int = 1,
+    orientation: JpegOrientation = readOrientation(openStream)
 ): Bitmap? {
-    val orientation = readOrientation(openStream)
     val decoded = openStream()?.use {
         BitmapFactory.decodeStream(
             it,
@@ -129,8 +164,12 @@ internal suspend fun cacheOrientedJpeg(
             val (width, height) = orientedDimensions(decoder.width, decoder.height, orientation)
             requireValidPngDimensions(width, height)
             files.requireSpace(width.toLong() * height * 4L)
-            val tile = budget.chooseTile(decoder.width, decoder.height, 512, 512,
-                argbBuffers = 3, floatBuffers = 0, residentBytes = width * 4L + 2L * 1024 * 1024)
+            // Decode broad strips when memory permits. Adjacent small regions make
+            // the JPEG decoder revisit the same scanlines for each horizontal tile.
+            val normal = orientation == JpegOrientation.NORMAL
+            val stripHeight = (1_048_576 / decoder.width).coerceIn(16, 512)
+            val tile = budget.chooseTile(decoder.width, decoder.height, decoder.width, stripHeight,
+                argbBuffers = if (normal) 2 else 3, floatBuffers = 0, residentBytes = width * 4L + 2L * 1024 * 1024)
             if (!tile.accepted) {
                 throw InsufficientJpegMemoryException(
                     tile.estimatedBytes, budget.safeWorkingBudgetBytes, "jpeg-decode"
@@ -138,6 +177,8 @@ internal suspend fun cacheOrientedJpeg(
             }
             FileBackedImageWriter(files.file("$label.argb"), width, height).use { writer ->
                 val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                val pixels = IntArray(tile.tileWidth * tile.tileHeight)
+                val oriented = if (normal) pixels else IntArray(pixels.size)
                 for (top in 0 until decoder.height step tile.tileHeight) {
                     for (left in 0 until decoder.width step tile.tileWidth) {
                         currentCoroutineContext().ensureActive()
@@ -146,15 +187,17 @@ internal suspend fun cacheOrientedJpeg(
                         val bitmap = decoder.decodeRegion(Rect(left, top, left + rawWidth, top + rawHeight), options)
                             ?: error("Не удалось декодировать участок JPEG")
                         try {
-                            val pixels = IntArray(rawWidth * rawHeight)
                             bitmap.getPixels(pixels, 0, rawWidth, 0, 0, rawWidth, rawHeight)
+                            if (normal) {
+                                writer.writeTile(left, top, rawWidth, rawHeight, pixels)
+                                continue
+                            }
                             val corners = listOf(left to top, left + rawWidth - 1 to top + rawHeight - 1)
                                 .map { (x, y) -> orientedPixel(x, y, decoder.width, decoder.height, orientation) }
                             val destLeft = corners.minOf { it.first }
                             val destTop = corners.minOf { it.second }
                             val destWidth = if (orientation.swapsDimensions) rawHeight else rawWidth
                             val destHeight = if (orientation.swapsDimensions) rawWidth else rawHeight
-                            val oriented = IntArray(pixels.size)
                             val origin = corners.first()
                             val nextX = orientedPixel(left + 1, top, decoder.width, decoder.height, orientation)
                             val nextY = orientedPixel(left, top + 1, decoder.width, decoder.height, orientation)

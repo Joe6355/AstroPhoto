@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -17,10 +16,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.AstroChevron
+import com.joe6355.astrophoto.ui.animateSectionSize
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
 
 enum class ShootingGoal(val title: String) {
     STARS("Звёзды"),
@@ -258,7 +258,7 @@ fun ExposureAssistantCard(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.animateSectionSize().padding(12.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -276,11 +276,11 @@ fun ExposureAssistantCard(
                         text = recommendation?.let {
                             "Рекомендация: ${it.summary}"
                         } ?: "Сначала сделайте пробный кадр.",
-                            color = AstroColors.TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                Text(if (expanded) "˅" else "˄")
+                AstroChevron(Modifier.padding(start = 8.dp), angle = if (expanded) -90f else 90f)
             }
 
             if (expanded) {
@@ -312,7 +312,7 @@ fun ExposureAssistantCard(
                     text = "Сейчас: ISO $currentIso, " +
                         "${formatAssistantExposure(currentExposureTimeNs)}, " +
                         formatAssistantFocus(currentFocusMode),
-                    color = AstroColors.TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 recommendation?.let {
                     Text(
@@ -320,7 +320,7 @@ fun ExposureAssistantCard(
                             "${it.format.name}, ${it.frameCount} кадров, " +
                             "таймер ${it.timerSeconds} сек",
                         modifier = Modifier.padding(top = 5.dp),
-                        color = AstroColors.Success,
+                        color = MaterialTheme.colorScheme.tertiary,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
@@ -328,7 +328,7 @@ fun ExposureAssistantCard(
                         modifier = Modifier.padding(top = 5.dp),
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Button(
+                    AstroPrimaryButton(
                         onClick = onApply,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -337,7 +337,7 @@ fun ExposureAssistantCard(
                         Text("Применить рекомендацию")
                     }
                 }
-                Button(
+                AstroPrimaryButton(
                     onClick = onTestShot,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -345,7 +345,7 @@ fun ExposureAssistantCard(
                 ) {
                     Text("Сделать ещё пробный кадр")
                 }
-                Button(
+                AstroPrimaryButton(
                     onClick = onStartSeries,
                     enabled = recommendation != null,
                     modifier = Modifier

@@ -70,8 +70,8 @@ class SupportScreensDeviceTest {
             click("Открыть сведения о приложении")
             scrollTo("Версия $version")
             composeRule.onNodeWithText("Версия $version").assertIsDisplayed()
-            scrollTo("Дудин С.В.")
-            composeRule.onNodeWithText("Дудин С.В.").assertIsDisplayed()
+            scrollTo("Serega_6355")
+            composeRule.onNodeWithText("Serega_6355").assertIsDisplayed()
             proof.put("aboutVersionMatchesInstalledPackage", true).put("developerShown", true)
 
             click("Самопроверка")

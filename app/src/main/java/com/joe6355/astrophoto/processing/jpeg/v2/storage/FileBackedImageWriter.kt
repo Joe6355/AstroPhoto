@@ -3,6 +3,7 @@ package com.joe6355.astrophoto.processing.jpeg.v2.storage
 import com.joe6355.astrophoto.processing.jpeg.v2.color.LinearRgb16
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 
 class FileBackedImageWriter(
     file: File,
@@ -13,6 +14,7 @@ class FileBackedImageWriter(
     val image = FileBackedImage(file, width, height, pixelFormat)
     private val output: RandomAccessFile
     private val encodedRow = ByteArray(image.rowStrideBytes)
+    private val argbRow = ByteBuffer.wrap(encodedRow).asIntBuffer()
     private var closed = false
 
     init {
@@ -40,6 +42,17 @@ class FileBackedImageWriter(
 
     fun writeTile(left: Int, top: Int, tileWidth: Int, tileHeight: Int, pixels: IntArray) {
         validateTile(left, top, tileWidth, tileHeight, pixels.size)
+        if (image.pixelFormat == FileBackedPixelFormat.ARGB_8888) {
+            for (row in 0 until tileHeight) {
+                argbRow.position(0)
+                argbRow.put(pixels, row * tileWidth, tileWidth)
+                if (row == 0 || tileWidth != image.width) {
+                    output.seek((top + row).toLong() * image.rowStrideBytes + left * 4L)
+                }
+                output.write(encodedRow, 0, tileWidth * 4)
+            }
+            return
+        }
         for (row in 0 until tileHeight) {
             val start = row * tileWidth
             writeSpan(left, top + row, tileWidth, pixels.size, start) { index ->

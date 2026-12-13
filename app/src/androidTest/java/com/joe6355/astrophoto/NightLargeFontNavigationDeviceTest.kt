@@ -81,8 +81,8 @@ class NightLargeFontNavigationDeviceTest {
 
             expand("О приложении", "Открыть сведения о приложении")
             click("Открыть сведения о приложении")
-            scrollTo("Дудин С.В.")
-            composeRule.onNodeWithText("Дудин С.В.").assertIsDisplayed()
+            scrollTo("Serega_6355")
+            composeRule.onNodeWithText("Serega_6355").assertIsDisplayed()
             screenshot("about")
             pressBack()
             pressBack()

@@ -1,7 +1,6 @@
 package com.joe6355.astrophoto
 
 import androidx.activity.compose.BackHandler
-
 import android.content.ClipData
 import android.content.ContentUris
 import android.content.ContentValues
@@ -32,8 +31,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -48,7 +48,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -91,13 +90,16 @@ import com.joe6355.astrophoto.processing.jpeg.v2.diagnostics.processingReportFil
 import com.joe6355.astrophoto.processing.jpeg.v2.diagnostics.AppSpecificProcessingReportStore
 import com.joe6355.astrophoto.ui.AstroEmptyState
 import com.joe6355.astrophoto.ui.AstroErrorState
-import com.joe6355.astrophoto.ui.AstroExpandableSection
 import com.joe6355.astrophoto.ui.AstroLoadingState
+import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroScaffold
 import com.joe6355.astrophoto.ui.AstroSecondaryButton
 import com.joe6355.astrophoto.ui.AstroSpacing
 import com.joe6355.astrophoto.ui.AstroTestTags
-import com.joe6355.astrophoto.ui.theme.AstroColors
+import com.joe6355.astrophoto.ui.AstroTextButton
+import com.joe6355.astrophoto.ui.screenEntrance
+import com.joe6355.astrophoto.ui.theme.statusSurface
+import com.joe6355.astrophoto.ui.theme.warning
 
 enum class ProcessedResultType(val title: String) {
     STACK("Обычный stack"),
@@ -795,7 +797,7 @@ fun ProcessedResultsScreen(
         return
     }
 
-    AstroScaffold(title = "Результаты обработки", onBack = onBack) {
+    AstroScaffold(title = "Результаты обработки", modifier = Modifier.screenEntrance("results"), onBack = onBack) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -803,16 +805,16 @@ fun ProcessedResultsScreen(
         ) {
         if (processingRunning) {
             Text(RESULT_PROCESSING_MESSAGE, modifier = Modifier.padding(top = 6.dp),
-                color = AstroColors.TextSecondary)
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         operationStatus?.let {
             Text(
                 text = it,
                 modifier = Modifier.padding(top = 6.dp),
                 color = if (it.startsWith("Ошибка")) {
-                    AstroColors.Error
+                    MaterialTheme.colorScheme.error
                 } else {
-                    AstroColors.Success
+                    MaterialTheme.colorScheme.tertiary
                 }
             )
         }
@@ -833,7 +835,7 @@ fun ProcessedResultsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (compareMode) {
-                    Button(
+                    AstroPrimaryButton(
                         onClick = {
                             if (comparisonSelection.size == 2) {
                                 comparison =
@@ -980,7 +982,7 @@ fun ProcessedResultsScreen(
             },
             title = { Text("Переименовать результат") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = renameInput,
                         onValueChange = { renameInput = it },
@@ -990,7 +992,7 @@ fun ProcessedResultsScreen(
                     Text(
                         text = "Расширение .${processedImageExtension(result.fileName) ?: "jpg"} будет сохранено.",
                         modifier = Modifier.padding(top = 6.dp),
-                        color = AstroColors.TextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     operationStatus?.takeIf {
                         it.startsWith("Ошибка переименования")
@@ -998,15 +1000,15 @@ fun ProcessedResultsScreen(
                         Text(
                             text = it,
                             modifier = Modifier.padding(top = 8.dp),
-                            color = AstroColors.Error
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
             },
             confirmButton = {
-                Button(
+                AstroPrimaryButton(
                     onClick = {
-                        if (!allowFileAction()) return@Button
+                        if (!allowFileAction()) return@AstroPrimaryButton
                         operationRunning = true
                         coroutineScope.launch {
                             val renamed = repository.renameResult(
@@ -1045,7 +1047,7 @@ fun ProcessedResultsScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                AstroTextButton(
                     onClick = { pendingRename = null },
                     enabled = !operationRunning
                 ) {
@@ -1060,12 +1062,17 @@ fun ProcessedResultsScreen(
             onDismissRequest = {
                 if (!operationRunning) pendingDelete = null
             },
-            title = { Text("Удалить ${result.fileName}?") },
+            title = { Text("Удалить результат?") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "Будет удалён только этот файл из Processed. " +
-                            "Исходные Lights и Darks не изменятся."
+                        result.fileName,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Text(
+                        "Будет удалён только этот результат обработки. " +
+                            "Исходные и тёмные кадры сохранятся."
                     )
                     operationStatus?.takeIf {
                         it.startsWith("Ошибка удаления")
@@ -1073,15 +1080,15 @@ fun ProcessedResultsScreen(
                         Text(
                             text = it,
                             modifier = Modifier.padding(top = 8.dp),
-                        color = AstroColors.Error
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
             },
             confirmButton = {
-                Button(
+                AstroPrimaryButton(
                     onClick = {
-                        if (!allowFileAction()) return@Button
+                        if (!allowFileAction()) return@AstroPrimaryButton
                         operationRunning = true
                         coroutineScope.launch {
                             val deleted = repository.deleteResult(session, result)
@@ -1112,15 +1119,15 @@ fun ProcessedResultsScreen(
                     },
                     enabled = fileActionsEnabled,
                     colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
                     Text(if (operationRunning) "Удаление..." else "Удалить")
                 }
             },
             dismissButton = {
-                TextButton(
+                AstroTextButton(
                     onClick = { pendingDelete = null },
                     enabled = !operationRunning
                 ) {
@@ -1185,7 +1192,7 @@ private fun ProcessedResultCard(
             containerColor = if (selectedForComparison) {
                 MaterialTheme.colorScheme.primaryContainer
             } else if (hasKnownProblem) {
-                AstroColors.ErrorSurface
+                MaterialTheme.colorScheme.statusSurface(MaterialTheme.colorScheme.error)
             } else {
                 MaterialTheme.colorScheme.surface
             }
@@ -1218,13 +1225,13 @@ private fun ProcessedResultCard(
                             contentScale = ContentScale.Crop
                         )
                     } ?: if (thumbnailFailed || hasKnownProblem) {
-                        Text("Ошибка", color = AstroColors.Error, style = MaterialTheme.typography.labelMedium)
+                        Text("Ошибка", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
                     } else if (thumbnailLoading) {
                         CircularProgressIndicator()
                     } else {
                         Text(
                             processedImageExtension(result.fileName)?.uppercase(Locale.US) ?: "IMG",
-                            color = AstroColors.TextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1261,7 +1268,7 @@ private fun ProcessedResultCard(
             ) {
                 Text(
                     text = "Проверьте возможные артефакты",
-                    color = AstroColors.Warning,
+                    color = MaterialTheme.colorScheme.warning,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -1269,7 +1276,7 @@ private fun ProcessedResultCard(
                 Text(
                     text = result.errorMessage ?: "Файл не удалось открыть",
                     modifier = Modifier.fillMaxWidth(),
-                    color = AstroColors.Error,
+                    color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -1318,7 +1325,7 @@ fun ProcessedResultActions(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Button(
+        AstroPrimaryButton(
             onClick = onOpen,
             enabled = canOpen
         ) {
@@ -1367,7 +1374,7 @@ fun ProcessedResultActions(
                     enabled = fileActionsEnabled
                 )
                 DropdownMenuItem(
-                    text = { Text("Удалить", color = AstroColors.Error) },
+                    text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
                     onClick = {
                         menuExpanded = false
                         onDelete()
@@ -1452,14 +1459,14 @@ internal fun ProcessedResultViewer(
             }
             PhotoViewer(result.imageSource(), Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
                 annotateStars = true)
-            actionError?.let { Text(it, color = AstroColors.Error) }
+            actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (!compactActions) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { actionError = openResultInGallery(context, result) },
+                AstroPrimaryButton(onClick = { actionError = openResultInGallery(context, result) },
                     modifier = Modifier.weight(1f)) { Text("В галерее") }
-                Button(onClick = { actionError = onShare() }, enabled = fileActionsEnabled,
+                AstroPrimaryButton(onClick = { actionError = onShare() }, enabled = fileActionsEnabled,
                     modifier = Modifier.weight(1f)) { Text("Поделиться") }
             }
-            TextButton(onClick = { reference?.frame?.let(onCompareWithFrame) }, enabled = !summaryLoading && reference != null,
+            AstroTextButton(onClick = { reference?.frame?.let(onCompareWithFrame) }, enabled = !summaryLoading && reference != null,
                 modifier = Modifier.fillMaxWidth()) {
                 Text(when {
                     summaryLoading -> "Выбор кадра для сравнения…"
@@ -1468,7 +1475,7 @@ internal fun ProcessedResultViewer(
                     else -> "Сравнить с первым кадром"
                 })
             }
-            TextButton(onClick = { showSummary = true }, enabled = !summaryLoading,
+            AstroTextButton(onClick = { showSummary = true }, enabled = !summaryLoading,
                 modifier = Modifier.fillMaxWidth().testTag("open-result-processing-summary")) {
                 Text(when {
                     summaryLoading -> "Загрузка сведений…"

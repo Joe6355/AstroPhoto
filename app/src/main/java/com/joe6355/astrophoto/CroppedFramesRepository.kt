@@ -39,14 +39,9 @@ class CroppedFramesRepository(private val context: Context) {
 
     suspend fun loadEditorPreview(frame: SessionFrame, maxSize: Int = 2048): Bitmap? =
         withContext(Dispatchers.IO) {
-            val dimensions = readOrientedJpegDimensions { openFrame(frame) } ?: return@withContext null
-            var sample = 1
-            while (dimensions.first / (sample * 2) >= maxSize ||
-                dimensions.second / (sample * 2) >= maxSize
-            ) {
-                sample *= 2
+            decodeSampledOrientedJpeg({ openFrame(frame) }) { header ->
+                Integer.highestOneBit((maxOf(header.width, header.height) / maxSize.coerceAtLeast(1)).coerceAtLeast(1))
             }
-            decodeOrientedJpeg({ openFrame(frame) }, sample)
         }
 
     suspend fun saveCrop(
