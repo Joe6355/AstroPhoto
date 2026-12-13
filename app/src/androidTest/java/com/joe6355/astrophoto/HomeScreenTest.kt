@@ -1,6 +1,7 @@
 package com.joe6355.astrophoto
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,6 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -26,6 +28,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.joe6355.astrophoto.ui.AstroTestTags
+import com.joe6355.astrophoto.ui.OrbitAppLayout
+import com.joe6355.astrophoto.ui.OrbitDestination
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
 import com.joe6355.astrophoto.ui.theme.LocalTransitionsEnabled
 import org.junit.Assert.assertEquals
@@ -42,6 +46,59 @@ class HomeScreenTest {
 
     @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<AstroUiTestActivity>()
+
+    @Test
+    fun tabDirectionNestedZoomAndDisabledTransitions() {
+        var enabled by mutableStateOf(true)
+        var screen by mutableStateOf(AppScreen.Diagnostics)
+        var tab by mutableStateOf<OrbitDestination?>(OrbitDestination.HOME)
+        composeRule.setContent {
+            AstroPhotoTheme(transitionsEnabled = enabled) {
+                OrbitAppLayout(screen, tab, navigationEnabled = true, fullWidth = false, onSelected = {}) {
+                    Box(Modifier.fillMaxSize().testTag("incoming"))
+                }
+            }
+        }
+        val clock = composeRule.mainClock
+        val node = composeRule.onNodeWithTag("incoming")
+        fun edges(): Pair<Float, Float> {
+            val layout = node.fetchSemanticsNode().layoutInfo
+            return composeRule.runOnUiThread {
+                val left = layout.coordinates.localToRoot(Offset.Zero).x
+                val right = layout.coordinates.localToRoot(Offset(layout.coordinates.size.width.toFloat(), 0f)).x
+                left to right
+            }
+        }
+        fun open(next: AppScreen, destination: OrbitDestination?): Pair<Float, Float> {
+            composeRule.runOnUiThread {
+                screen = next
+                tab = destination
+            }
+            clock.advanceTimeBy(80)
+            return edges()
+        }
+        composeRule.waitForIdle()
+        val (left, right) = edges()
+        clock.autoAdvance = false
+        try {
+            val forward = open(AppScreen.Sessions, OrbitDestination.SESSIONS)
+            assertTrue(forward.first > left && forward.second > right)
+            val reverse = open(AppScreen.Camera, OrbitDestination.CAMERA)
+            assertTrue(reverse.first < left && reverse.second < right)
+            open(AppScreen.Sessions, OrbitDestination.SESSIONS)
+            val album = open(AppScreen.SessionDetails, OrbitDestination.SESSIONS)
+            assertTrue(album.first > left && album.second < right)
+            val settings = open(AppScreen.Settings, null)
+            assertTrue(settings.first > left && settings.second < right)
+            composeRule.runOnUiThread { enabled = false }
+            clock.advanceTimeByFrame()
+            assertEquals(left to right, edges())
+            assertEquals(left to right, open(AppScreen.Diagnostics, OrbitDestination.HOME))
+            assertEquals(left to right, open(AppScreen.Sessions, OrbitDestination.SESSIONS))
+        } finally {
+            clock.autoAdvance = true
+        }
+    }
 
     @Test
     fun transitionsCanBeToggledFromTheWholeSettingsRow() {

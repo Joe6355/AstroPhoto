@@ -155,7 +155,7 @@ fun AppSettingsScreen(
                 AstroExpandableSection(title = "Интерфейс") {
                     AstroSettingRow(
                         title = "Плавные переходы",
-                        description = "Анимация экранов, панелей и фона главной",
+                        description = "Сдвиг вкладок, плавное увеличение экранов, анимация панелей и фона главной",
                         checked = settings.transitionsEnabled,
                         onCheckedChange = { onSettingsChanged(settings.copy(transitionsEnabled = it)) },
                         modifier = Modifier.testTag("settings-transitions")

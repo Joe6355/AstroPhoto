@@ -45,6 +45,67 @@ class CameraHardwareAcceptanceDeviceTest {
     @get:Rule(order = 1) val foreground = AstroUiForegroundRule()
     @get:Rule(order = 2) val composeRule = createAndroidComposeRule<AstroUiTestActivity>()
 
+    @Test fun samsungLongSeriesSavesEachExposure() {
+        val args = InstrumentationRegistry.getArguments()
+        val mode = args.getString("samsungLongSeries")
+        assumeTrue(mode == "30" || mode == "20.1")
+        val context = composeRule.activity
+        require(Build.MODEL == "SM-S721B" && context.packageName == "com.joe6355.astrophoto.qa1213")
+        check(SeriesCaptureCoordinator.state.value?.running != true)
+        val folder = "Session_QA_Long_${UUID.randomUUID()}"
+        val relative = "AstroPhoto/$folder/Lights/JPEG"
+        val request = SeriesCaptureRequest(
+            format = "JPEG", frameCount = if (mode == "30") 2 else 3, delaySeconds = 0, startTimerSeconds = 0,
+            exposureTimeNs = if (mode == "30") 30_000_000_000L else 20_100_000_000L,
+            iso = if (mode == "30") 25 else 800, focusDistance = 0f, focusMode = "INFINITY",
+            jpegQuality = 100, sessionFolder = folder, relativeDirectory = relative, filePrefix = "QA_Long",
+            vibrationAfterSeries = false, soundAfterSeries = false
+        )
+        val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val resolver = context.contentResolver
+        val path = arrayOf("Pictures/$relative/")
+        android.util.Log.i("AstroPhotoCapture", "QA series $folder, exposure=$mode")
+        composeRule.runOnUiThread {
+            context.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            SeriesCaptureCoordinator.start(context, request)
+        }
+        try {
+            composeRule.waitUntil(155_000) { SeriesCaptureCoordinator.state.value?.running == false }
+            val state = requireNotNull(SeriesCaptureCoordinator.state.value)
+            assertEquals(state.toString(), request.frameCount, state.current)
+            assertTrue(state.toString(), state.message.orEmpty().startsWith("Серия завершена"))
+            resolver.query(images, arrayOf("_id", "_display_name"), "relative_path=?", path, "_id ASC")!!.use { rows ->
+                assertEquals(request.frameCount, rows.count)
+                while (rows.moveToNext()) {
+                    val uri = ContentUris.withAppendedId(images, rows.getLong(0))
+                    requireNotNull(resolver.openInputStream(uri)).use { stream ->
+                        val exif = ExifInterface(stream)
+                        val seconds = exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, -1.0)
+                        val iso = exif.getAttributeInt(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, -1)
+                        android.util.Log.i("AstroPhotoCapture", "QA ${rows.getString(1)} seconds=$seconds iso=$iso")
+                        // S24 FE can encode 0 in EXIF for a real 30 s exposure.
+                        if (seconds > 0) assertEquals(request.exposureTimeNs / 1e9, seconds, 0.15)
+                        assertEquals(request.iso, iso)
+                    }
+                }
+            }
+            val log = ParcelFileDescriptor.AutoCloseInputStream(
+                InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
+                    "logcat -d --pid=${android.os.Process.myPid()} -s AstroPhotoCapture:I"
+                )
+            ).bufferedReader().use { it.readText() }.substringAfter(folder)
+            val captures = Regex("actualExposureNs=(\\d+)").findAll(log).toList()
+            assertEquals(log, request.frameCount, captures.size)
+            captures.forEach { assertEquals(request.exposureTimeNs / 1e9, it.groupValues[1].toLong() / 1e9, 0.15) }
+        } finally {
+            if (SeriesCaptureCoordinator.state.value?.running == true) {
+                SeriesCaptureCoordinator.requestStop(context)
+            } else {
+                resolver.delete(images, "relative_path=? AND owner_package_name=?", path + context.packageName)
+            }
+        }
+    }
+
     @Test fun capturesManualParametersStopsFromNotificationAndStacksOwnFrames() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("cameraHardwareAudit") == "true")

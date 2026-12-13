@@ -82,38 +82,8 @@ class SeriesCaptureForegroundService : Service() {
                 }
                 if (stopRequested) return@launch
 
-                val ready = CompletableDeferred<Unit>()
-                val readyStatus = headlessCameraReadyStatus(
-                    cameraCompatibilityProfile(Build.MANUFACTURER, Build.MODEL)
-                )
-                val controller = CameraPreviewView(
-                    context = applicationContext,
-                    onCameraError = { message ->
-                        if (!ready.isCompleted) {
-                            ready.completeExceptionally(IllegalStateException(message))
-                        }
-                    },
-                    onCameraStatus = { status ->
-                        if (status == readyStatus && !ready.isCompleted) ready.complete(Unit)
-                    },
-                    onCapabilitiesAvailable = { capabilities ->
-                        activeCameraId = capabilities.cameraId
-                    }
-                )
-                cameraController = controller
-                controller.setJpegQuality(request.jpegQuality)
-                controller.updateManualParameters(
-                    exposureTimeNs = request.exposureTimeNs,
-                    iso = request.iso,
-                    focusDistance = request.focusDistance,
-                    focusMode = request.focusMode.toFocusMode(),
-                    applyLongExposureToPreview = false
-                )
                 publishState(0, request.frameCount, "Подготовка камеры...", initialDuration)
-                controller.startHeadlessCapture()
-                checkNotNull(withTimeoutOrNull(CAMERA_READY_TIMEOUT_MILLIS) { ready.await() }) {
-                    "Камера не подготовилась за 20 сек. Повторите запуск серии."
-                }
+                var controller = prepareSeriesCamera(request)
 
                 val format = UiCaptureType.JPEG
                 val extension = "jpg"
@@ -127,6 +97,13 @@ class SeriesCaptureForegroundService : Service() {
                     safetyChecker.blockingReason()?.let {
                         failure = it
                         break
+                    }
+                    if (controller.needsFreshSeriesCamera) {
+                        publishState(completed, request.frameCount, "Подготовка камеры...",
+                            SeriesCaptureCoordinator.state.value?.remainingMillis ?: 0L)
+                        controller.stopHeadlessCapture()
+                        controller = prepareSeriesCamera(request)
+                        if (stopRequested) break
                     }
                     publishState(
                         frameIndex,
@@ -228,6 +205,41 @@ class SeriesCaptureForegroundService : Service() {
         }
     }
 
+    private suspend fun prepareSeriesCamera(request: SeriesCaptureRequest): CameraPreviewView {
+        val ready = CompletableDeferred<Unit>()
+        val readyStatus = headlessCameraReadyStatus(
+            cameraCompatibilityProfile(Build.MANUFACTURER, Build.MODEL)
+        )
+        val controller = CameraPreviewView(
+            context = applicationContext,
+            onCameraError = { message ->
+                if (!ready.isCompleted) {
+                    ready.completeExceptionally(IllegalStateException(message))
+                }
+            },
+            onCameraStatus = { status ->
+                if (status == readyStatus && !ready.isCompleted) ready.complete(Unit)
+            },
+            onCapabilitiesAvailable = { capabilities ->
+                activeCameraId = capabilities.cameraId
+            }
+        )
+        cameraController = controller
+        controller.setJpegQuality(request.jpegQuality)
+        controller.updateManualParameters(
+            exposureTimeNs = request.exposureTimeNs,
+            iso = request.iso,
+            focusDistance = request.focusDistance,
+            focusMode = request.focusMode.toFocusMode(),
+            applyLongExposureToPreview = false
+        )
+        controller.startHeadlessCapture()
+        checkNotNull(withTimeoutOrNull(CAMERA_READY_TIMEOUT_MILLIS) { ready.await() }) {
+            "Камера не подготовилась за 20 сек. Повторите запуск серии."
+        }
+        return controller
+    }
+
     private fun requestStop() {
         stopRequested = true
         val activeJob = seriesJob
@@ -247,7 +259,9 @@ class SeriesCaptureForegroundService : Service() {
             "Остановка после текущего кадра...",
             state.remainingMillis
         )
-        if (state.current == 0 || state.status == "Пауза...") activeJob.cancel()
+        if (state.current == 0 || state.status == "Пауза..." || state.status == "Подготовка камеры...") {
+            activeJob.cancel()
+        }
     }
 
     private fun recordCapturedFrame(request: SeriesCaptureRequest) {

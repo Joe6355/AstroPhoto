@@ -1094,15 +1094,18 @@ class CameraPreviewView @JvmOverloads constructor(
         override fun onDisconnected(camera: CameraDevice) {
             openingCamera = false
             camera.close()
-            closeCamera()
-            reportError("Камера была отключена")
+            val message = "Камера была отключена"
+            closeCamera(message)
+            reportError(message)
         }
 
         override fun onError(camera: CameraDevice, error: Int) {
             openingCamera = false
             camera.close()
-            closeCamera()
-            reportError("Ошибка открытия камеры: ${cameraErrorName(error)}")
+            val message = if (cameraDevice == null) "Ошибка открытия камеры: ${cameraErrorName(error)}"
+                else "Камера сообщила об ошибке: ${cameraErrorName(error)}"
+            closeCamera(message)
+            reportError(message)
         }
     }
 
@@ -1512,8 +1515,15 @@ class CameraPreviewView @JvmOverloads constructor(
             .toInt()
     }
 
+    // SM-S721B can stall on the second vendor exposure, even with no preview in between.
+    // Leave this service session idle until the service replaces or closes it.
+    internal val needsFreshSeriesCamera: Boolean
+        get() = previewPausedForExtendedCapture && headlessSurfaceTexture != null &&
+            Build.MODEL == "SM-S721B" && manualCapabilities?.vendorExposureKeyName == SAMSUNG_EXPOSURE_RANGE_KEY
+
     private fun resumePreviewAfterExtendedCapture() {
         if (!previewPausedForExtendedCapture) return
+        if (needsFreshSeriesCamera) return
         previewPausedForExtendedCapture = false
         if (!active) return
         val requestBuilder = previewRequestBuilder ?: return
@@ -1782,7 +1792,7 @@ class CameraPreviewView @JvmOverloads constructor(
         backgroundHandler = null
     }
 
-    private fun closeCamera() {
+    private fun closeCamera(failure: String? = null) {
         openingCamera = false
         previewStarted = false
         if (finderFrameDisplayed) mainHandler.post { if (!finderFrameDisplayed) onFinderFrame?.invoke(null) }
@@ -1795,10 +1805,10 @@ class CameraPreviewView @JvmOverloads constructor(
         clearTapFocusState()
         if (activeCaptureType == CaptureType.TEST_JPEG) {
             finishTestCapture(
-                Result.failure(IllegalStateException("Пробный кадр остановлен"))
+                Result.failure(IllegalStateException(failure ?: "Пробный кадр остановлен"))
             )
         } else {
-            finishCapture(Result.failure(IllegalStateException("Съёмка остановлена")))
+            finishCapture(Result.failure(IllegalStateException(failure ?: "Съёмка остановлена")))
         }
         captureSession?.close()
         captureSession = null

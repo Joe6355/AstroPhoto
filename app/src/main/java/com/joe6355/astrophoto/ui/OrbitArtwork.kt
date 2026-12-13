@@ -1,6 +1,7 @@
 package com.joe6355.astrophoto.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -32,11 +33,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
@@ -45,6 +55,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
 import kotlin.random.Random
 import com.joe6355.astrophoto.AppScreen
@@ -181,19 +196,29 @@ enum class OrbitDestination(val label: String) {
     HOME("Главная"), CAMERA("Камера"), SESSIONS("Съёмки")
 }
 
+private const val TAB_DURATION = 260
+
 /** Animate just the incoming layer. Never retain a second camera, pager or saveable provider. */
 @Composable
-internal fun Modifier.screenEntrance(destination: Any): Modifier {
+internal fun Modifier.screenEntrance(destination: Any, tabDirection: Int = 0): Modifier {
     val enabled = LocalTransitionsEnabled.current
     val progress = remember(destination) { Animatable(if (enabled) 0f else 1f) }
     LaunchedEffect(progress, enabled) {
         if (!enabled) progress.snapTo(1f)
-        else if (progress.value < 1f) progress.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
+        else if (progress.value < 1f) {
+            val duration = if (tabDirection == 0) 240 else TAB_DURATION
+            progress.animateTo(1f, tween(duration, easing = FastOutSlowInEasing))
+        }
     }
     if (!enabled) return this
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -tabDirection else tabDirection
     return graphicsLayer {
-        alpha = 0.24f + 0.76f * progress.value
-        translationY = 12.dp.toPx() * (1f - progress.value)
+        val remaining = 1f - progress.value
+        val zoom = tabDirection == 0
+        alpha = 1f - (if (zoom) 0.88f else 0.75f) * remaining
+        scaleX = if (zoom) 1f - 0.09f * remaining else 1f
+        scaleY = scaleX
+        translationX = direction * size.width * 0.17f * remaining
     }
 }
 
@@ -206,15 +231,22 @@ internal fun OrbitAppLayout(
     onSelected: (OrbitDestination) -> Unit,
     content: @Composable () -> Unit
 ) {
+    // Session details keep the Sessions tab selected. Only a change of tab slides.
+    var previousTab by remember { mutableStateOf(selected) }
+    val direction = remember(screen) {
+        val from = previousTab
+        if (from != null && selected != null) selected.compareTo(from).coerceIn(-1, 1) else 0
+    }
+    SideEffect { previousTab = selected }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val useRail = maxWidth >= 600.dp && maxHeight >= 280.dp
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (useRail && selected != null) {
-                    OrbitNavigationRail(selected, onSelected, navigationEnabled)
+                    OrbitNavigation(selected, onSelected, navigationEnabled, rail = true)
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.TopCenter) {
                     val width = when {
                         fullWidth || !useRail -> Modifier
                         else -> when (screen) {
@@ -223,71 +255,77 @@ internal fun OrbitAppLayout(
                             else -> Modifier.widthIn(max = 1040.dp)
                         }
                     }
-                    Box(width.fillMaxSize().screenEntrance(screen)) { content() }
+                    Box(width.fillMaxSize().screenEntrance(screen, direction)) { content() }
                 }
             }
             if (!useRail && selected != null) {
-                OrbitNavigationBar(selected, onSelected, navigationEnabled)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                OrbitNavigation(selected, onSelected, navigationEnabled, rail = false)
             }
         }
     }
 }
 
 @Composable
-private fun OrbitNavigationRail(
+private fun OrbitNavigation(
     selected: OrbitDestination,
     onSelected: (OrbitDestination) -> Unit,
-    enabled: Boolean
+    enabled: Boolean,
+    rail: Boolean
 ) {
-    NavigationRail(
-        containerColor = MaterialTheme.colorScheme.background,
-        windowInsets = WindowInsets(0, 0, 0, 0)
-    ) {
-        val colors = NavigationRailItemDefaults.colors(
-            selectedIconColor = MaterialTheme.colorScheme.primary,
-            selectedTextColor = MaterialTheme.colorScheme.primary,
-            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OrbitDestination.entries.forEach { destination ->
-            NavigationRailItem(
-                selected = destination == selected,
-                onClick = { onSelected(destination) },
-                enabled = enabled,
-                icon = { OrbitNavigationIcon(destination) },
-                label = { Text(destination.label, style = MaterialTheme.typography.labelSmall) },
-                colors = colors
+    val colors = MaterialTheme.colorScheme
+    // Measure real icon positions so the same highlight works with either layout and large fonts.
+    val centers = remember { mutableStateMapOf<OrbitDestination, Offset>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val target = centers[selected]?.minus(origin)
+    val animated = if (LocalTransitionsEnabled.current && target != null) {
+        animateOffsetAsState(target, tween(TAB_DURATION, easing = FastOutSlowInEasing), label = "tab")
+    } else null
+    val indicator = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
+        val center = animated?.value ?: target ?: return@drawBehind
+        val pill = Size((if (rail) 56.dp else 64.dp).toPx(), 32.dp.toPx())
+        drawRoundRect(colors.primaryContainer, center - pill.center, pill, CornerRadius(pill.height / 2))
+    }
+    val icon: @Composable (OrbitDestination) -> Unit = { destination ->
+        OrbitNavigationIcon(destination, Modifier.onGloballyPositioned {
+            centers[destination] = it.positionInRoot() + it.size.toSize().center
+        })
+    }
+    val label: @Composable (OrbitDestination) -> Unit = {
+        Text(it.label, style = MaterialTheme.typography.labelSmall)
+    }
+    val insets = WindowInsets(0, 0, 0, 0)
+    if (rail) {
+        NavigationRail(modifier = indicator, containerColor = Color.Transparent, windowInsets = insets) {
+            val itemColors = NavigationRailItemDefaults.colors(
+                selectedIconColor = colors.primary, selectedTextColor = colors.primary,
+                indicatorColor = Color.Transparent, unselectedIconColor = colors.onSurfaceVariant,
+                unselectedTextColor = colors.onSurfaceVariant
             )
+            OrbitDestination.entries.forEach { destination ->
+                NavigationRailItem(selected = destination == selected, onClick = { onSelected(destination) },
+                    enabled = enabled, icon = { icon(destination) }, label = { label(destination) }, colors = itemColors)
+            }
+        }
+    } else {
+        NavigationBar(modifier = indicator, containerColor = Color.Transparent, tonalElevation = 0.dp, windowInsets = insets) {
+            val itemColors = NavigationBarItemDefaults.colors(
+                selectedIconColor = colors.primary, selectedTextColor = colors.primary,
+                indicatorColor = Color.Transparent, unselectedIconColor = colors.onSurfaceVariant,
+                unselectedTextColor = colors.onSurfaceVariant
+            )
+            OrbitDestination.entries.forEach { destination ->
+                NavigationBarItem(selected = destination == selected, onClick = { onSelected(destination) },
+                    enabled = enabled, icon = { icon(destination) }, label = { label(destination) }, colors = itemColors)
+            }
         }
     }
 }
 
 @Composable
-fun OrbitNavigationBar(selected: OrbitDestination, onSelected: (OrbitDestination) -> Unit, enabled: Boolean = true) {
-    Column {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-    NavigationBar(containerColor = MaterialTheme.colorScheme.background,
-        tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
-        OrbitDestination.entries.forEach { destination ->
-            NavigationBarItem(selected = destination == selected, onClick = { onSelected(destination) },
-                enabled = enabled, icon = { OrbitNavigationIcon(destination) },
-                label = { Text(destination.label, style = MaterialTheme.typography.labelSmall) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
-        }
-    }
-    }
-}
-
-@Composable
-private fun OrbitNavigationIcon(destination: OrbitDestination) {
+private fun OrbitNavigationIcon(destination: OrbitDestination, modifier: Modifier) {
     val color = LocalContentColor.current
-    Canvas(Modifier.size(22.dp)) {
+    Canvas(modifier.size(22.dp)) {
         val w = size.width
         val stroke = Stroke(1.5.dp.toPx())
         when (destination) {
