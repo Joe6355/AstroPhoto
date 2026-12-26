@@ -62,6 +62,8 @@ internal class PlannerCity(val place: PlannerPlace, latinName: String, val area:
     fun startsWith(key: String) = nameKey.startsWith(key) || latinKey.startsWith(key)
 }
 
+internal fun Context.plannerCitiesFromAssets() = readPlannerCities(assets.open("planner-cities.gzip"))
+
 internal fun readPlannerCities(input: InputStream): List<PlannerCity> {
     val zones = mutableMapOf<String, ZoneId?>()
     val countries = mutableMapOf<String, String>()

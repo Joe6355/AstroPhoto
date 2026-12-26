@@ -274,13 +274,19 @@ private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boo
 
 @Composable
 internal fun CaptureSkyMarker(guide: SkyGuide, frame: State<FinderFrame?>, modifier: Modifier = Modifier,
-                              onReading: ((FinderAttitude.Reading) -> Unit)? = null) {
+                              onReading: ((FinderAttitude.Reading) -> Unit)? = null,
+                              motion: CaptureMotionPlan? = null) {
     val resumed = finderResumed()
-    val aim = finderAim(guide, plannerNow(), resumed, onReading)
+    val now = plannerNow()
+    val aim = finderAim(guide, now, resumed, onReading)
     if (!resumed) return
     val preview = frame.value
     Box(modifier) {
         if (aim.above && preview != null) {
+            if (motion != null) {
+                MotionOverlay(guide, now, motion, preview, aim.attitude.guideRotation(guide.correction),
+                    aim.displayTurns, aim.declination)
+            }
             FinderReticle(aim.projection, preview.optics, aim.displayTurns,
                 Modifier.fillMaxSize().testTag("camera-guide-reticle"), keepArrowNearCenter = true)
         }

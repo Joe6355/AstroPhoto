@@ -1,6 +1,7 @@
 package com.joe6355.astrophoto
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -103,6 +104,7 @@ class StackingSourceTest {
     @Test
     fun darkModeAcceptsOneCommonCropArea() {
         val entries = cropRecords().map { it.entry }
+        assertTrue(sameCropArea(entries))
         assertEquals(entries.first(), commonDarkCrop(entries))
     }
 
@@ -115,7 +117,16 @@ class StackingSourceTest {
             croppedHeight = 50
         )
         val error = assertThrows(IllegalArgumentException::class.java) { commonDarkCrop(entries) }
+        assertFalse(sameCropArea(entries))
         assertTrue(error.message.orEmpty().contains("Apply to all"))
+    }
+
+    @Test
+    fun stationaryTrailsRejectSameSizeAtDifferentPositions() {
+        val crop = cropRecords().first().entry
+        val shifted = NormalizedCropRect(.19f, .1f, .99f, .9f)
+        val other = crop.copy(normalizedRect = shifted, pixelRect = shifted.toPixelRect(100, 50))
+        assertFalse(sameCropArea(listOf(crop, other)))
     }
 
     @Test

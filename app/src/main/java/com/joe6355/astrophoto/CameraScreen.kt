@@ -126,6 +126,7 @@ internal fun CameraScreen(
     val openedWithGuide = remember { skyGuide != null }
     val skyTarget = skyGuide?.target
     val finderFrame = remember { mutableStateOf<FinderFrame?>(null) }
+    var showMotion by remember(skyGuide) { mutableStateOf(false) }
     val guideSamples = remember(skyGuide) { CameraGuideSamples() }
     var starCorrection by remember(skyGuide) { mutableStateOf<FinderCorrection?>(null) }
     var starAlignmentStatus by remember(skyGuide) { mutableStateOf<String?>(null) }
@@ -1156,7 +1157,10 @@ internal fun CameraScreen(
         )
 
         if (activeGuide != null && showSkyMarker) {
-            CaptureSkyMarker(activeGuide, finderFrame, Modifier.fillMaxSize(), onReading = guideSamples::record)
+            val motion = if (showMotion && !captureBusy) captureMotionPlan(
+                exposureTimeNs, captureMode == UiCaptureMode.SERIES, seriesFrameCount, seriesDelaySeconds, startTimerSeconds
+            ) else null
+            CaptureSkyMarker(activeGuide, finderFrame, Modifier.fillMaxSize(), onReading = guideSamples::record, motion = motion)
         }
 
         tapFocusEvent?.let { event ->
@@ -1248,15 +1252,18 @@ internal fun CameraScreen(
                         }
                     }
                     if (activeGuide != null && showSkyMarker && capabilities?.supportsJpegCapture == true) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically) {
                             AstroTextButton(onClick = ::alignGuideFromTestShot, enabled = !captureBusy && finderFrame.value != null,
                                 modifier = Modifier.testTag("camera-star-frame-alignment")) {
                                 Text("Уточнить по кадру")
                             }
-                            starAlignmentStatus?.let {
-                                Text(it, Modifier.weight(1f).testTag("camera-star-frame-status"),
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
+                            FilterChip(showMotion, { showMotion = !showMotion }, { Text("Путь цели") },
+                                enabled = !captureBusy, modifier = Modifier.testTag("camera-motion-toggle"))
+                        }
+                        starAlignmentStatus?.let {
+                            Text(it, Modifier.padding(horizontal = 12.dp).testTag("camera-star-frame-status"),
+                                style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

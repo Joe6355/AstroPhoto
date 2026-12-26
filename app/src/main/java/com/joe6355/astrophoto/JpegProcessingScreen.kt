@@ -52,6 +52,15 @@ import com.joe6355.astrophoto.processing.jpeg.v2.completion.AutomaticProfileComp
 import com.joe6355.astrophoto.processing.jpeg.v2.completion.POST_COMPLETION_WARNING
 import com.joe6355.astrophoto.processing.jpeg.v2.completion.appendUniqueResult
 
+@Composable
+private fun FavoritesSwitch(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Только избранные", Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
 private enum class JpegStackingMode(val title: String) {
     AVERAGE("Average"),
     AVERAGE_DARK("Average + Dark"),
@@ -167,6 +176,7 @@ fun JpegStackingBlock(
     operationsEnabled: Boolean = true,
     onOperationStateChanged: (Boolean) -> Unit = {},
     stacker: JpegStacker = rememberStacker(session.folderName),
+    starTrails: Boolean = false,
     panel: @Composable (@Composable () -> Unit) -> Unit = { it() }
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -188,7 +198,7 @@ fun JpegStackingBlock(
         mutableStateOf(ManualStackingSource.ORIGINAL)
     }
     var loading by remember(session.folderName) { mutableStateOf(true) }
-    var favoritesOnly by remember(session.folderName) { mutableStateOf(false) }
+    var favoritesOnly by remember(session.folderName, starTrails) { mutableStateOf(false) }
     var stackingMode by remember(session.folderName) {
         mutableStateOf(JpegStackingMode.AVERAGE)
     }
@@ -216,8 +226,8 @@ fun JpegStackingBlock(
     var processingJob by remember(session.folderName) { mutableStateOf<Job?>(null) }
     var progressCurrent by remember(session.folderName) { mutableIntStateOf(0) }
     var progressTotal by remember(session.folderName) { mutableIntStateOf(0) }
-    var status by remember(session.folderName) { mutableStateOf<String?>(null) }
-    var result by remember(session.folderName) {
+    var status by remember(session.folderName, starTrails) { mutableStateOf<String?>(null) }
+    var result by remember(session.folderName, starTrails) {
         mutableStateOf<JpegStackResult?>(null)
     }
     var profileResults by remember(session.folderName) {
@@ -238,10 +248,12 @@ fun JpegStackingBlock(
             loading = false
         }
     }
-    LaunchedEffect(sessionProcessingState) {
+    LaunchedEffect(sessionProcessingState, starTrails) {
         sessionProcessingState?.let { state ->
             stacking = state.running
-            status = state.status
+            if (state.running || (state.label == ProcessedResultType.STAR_TRAILS.title) == starTrails) {
+                status = state.status
+            }
             progressCurrent = state.current
             progressTotal = state.total
         }
@@ -280,13 +292,19 @@ fun JpegStackingBlock(
     )
     val selectedFrames = (sourceSelection as? StackingSourceSelection.Valid)?.frames.orEmpty()
     val selectedCropEntries = (sourceSelection as? StackingSourceSelection.Valid)?.entries.orEmpty()
-    val sourceError = (sourceSelection as? StackingSourceSelection.Invalid)?.message
+    val sourceError = when {
+        !starTrails -> (sourceSelection as? StackingSourceSelection.Invalid)?.message
+        sourceSelection is StackingSourceSelection.Invalid || selectedCropEntries.isNotEmpty() &&
+            !sameCropArea(selectedCropEntries) ->
+            "Для треков нужны минимум два кадра с одинаковой областью обрезки. Примените обрезку ко всем или выберите исходные JPEG."
+        else -> null
+    }
     val darkFrames = frames.filter {
         it.category == SessionFrameCategory.DARKS_JPEG
     }
     val badDarkFrames = darkFrames.filter { it.key in marks.bad }
     val usableDarkFrames = darkFrames.filterNot { it.key in marks.bad }
-    val useDarkFrames = stackingMode == JpegStackingMode.AVERAGE_DARK
+    val useDarkFrames = !starTrails && stackingMode == JpegStackingMode.AVERAGE_DARK
     val medianMode = stackingMode == JpegStackingMode.MEDIAN
     val sigmaMode = stackingMode == JpegStackingMode.SIGMA
     val alignFrames = alignmentMode != StackAlignmentMode.OFF
@@ -359,12 +377,15 @@ fun JpegStackingBlock(
         processingJob = SessionProcessingCoordinator.start(
             context = context,
             sessionFolder = session.folderName,
-            label = "JPEG-стеккинг",
+            label = if (starTrails) ProcessedResultType.STAR_TRAILS.title else "JPEG-стеккинг",
             initialStatus = checkNotNull(status),
             initialTotal = progressTotal
         ) {
             try {
                 val stackResult = when {
+                    starTrails -> stacker.starTrails(session, selectedFrames, stackingSource) { message, current, total ->
+                        reportProcessing(message, current, total)
+                    }
                     sigmaMode -> stacker.sigmaStack(
                         session = session,
                         frames = selectedFrames,
@@ -606,7 +627,7 @@ fun JpegStackingBlock(
             }
             sourceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-            if (!stacking && processingUiMode == ProcessingUiMode.MANUAL) {
+            if (!starTrails && !stacking && processingUiMode == ProcessingUiMode.MANUAL) {
                 ProcessingModeSelector(processingUiMode, { processingUiMode = it }, enabled = true)
             }
 
@@ -627,7 +648,21 @@ fun JpegStackingBlock(
                     modifier = Modifier.testTag(AstroTestTags.ProcessingProgress)
                 )
             }
-            if (!stacking && processingUiMode == ProcessingUiMode.READY) {
+            if (starTrails && !stacking) {
+                Text("Сохраним самые яркие участки каждого кадра без выравнивания. Нужна серия с неподвижной камеры. Чем короче паузы, тем ровнее дуги.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FavoritesSwitch(favoritesOnly, !loading) { favoritesOnly = it }
+                if (!loading && sourceError == null) {
+                    Text(if (selectedFrames.size < 2) "Выберите хотя бы два пригодных кадра."
+                        else "Кадров для треков · ${selectedFrames.size}")
+                }
+                AstroPrimaryButton(onClick = { startStacking() },
+                    enabled = !loading && sourceError == null && selectedFrames.size >= 2 && operationsEnabled,
+                    modifier = Modifier.fillMaxWidth().testTag("trails-start")) {
+                    Text("Создать треки PNG")
+                }
+            }
+            if (!starTrails && !stacking && processingUiMode == ProcessingUiMode.READY) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -696,7 +731,7 @@ fun JpegStackingBlock(
                 }
             }
 
-            if (!stacking && processingUiMode == ProcessingUiMode.MANUAL) {
+            if (!starTrails && !stacking && processingUiMode == ProcessingUiMode.MANUAL) {
             Text(
                 text = "Метод сложения",
                 modifier = Modifier.testTag(AstroTestTags.ProcessingManual),
@@ -772,18 +807,7 @@ fun JpegStackingBlock(
                 text = "Дополнительная обработка",
                 style = MaterialTheme.typography.titleMedium
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Только избранные")
-                Switch(
-                    checked = favoritesOnly,
-                    onCheckedChange = { favoritesOnly = it },
-                    enabled = !loading && !stacking
-                )
-            }
+            FavoritesSwitch(favoritesOnly, !loading && !stacking) { favoritesOnly = it }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -329,6 +329,41 @@ class JpegStacker internal constructor(
         autoStretch, source, sigma = sigma, onProgress = onProgress
     )
 
+    internal suspend fun starTrails(
+        session: SessionSummary,
+        frames: List<SessionFrame>,
+        source: ManualStackingSource,
+        onProgress: suspend (String, Int, Int) -> Unit
+    ): Result<JpegStackResult> = withContext(Dispatchers.IO) {
+        runManualStackingOperation(onAlignmentFailure = {}) {
+            require(frames.size >= 2) { "Для треков нужно минимум два кадра" }
+            val (width, height) = readDimensions(frames.first()) ?: error("Не удалось прочитать первый JPEG")
+            val now = System.currentTimeMillis()
+            val fileName = buildProcessedResultBaseName(ProcessedOutputType.STAR_TRAILS, now)
+                .substringBeforeLast('.') + ".png"
+            val saved = TemporaryPipelineFiles.create(context.cacheDir).use { files ->
+                renderStarTrails(frames, width, height, files, ::openFrame, onProgress = { current, total ->
+                    withContext(Dispatchers.Main.immediate) {
+                        onProgress("Следы звёзд · $current из $total", current, total)
+                    }
+                }) { image ->
+                    withContext(Dispatchers.Main.immediate) { onProgress("Сохранение PNG", 0, 1) }
+                    LosslessProcessedImageWriter(context).write(session, image, fileName)
+                }
+            }
+            try { currentCoroutineContext().ensureActive() }
+            catch (cancelled: CancellationException) {
+                deleteSavedJpeg(saved)
+                throw cancelled
+            }
+            val infoUpdated = runCatching {
+                appendSessionInfo(session, saved.fileName, frames.size, false, false, source, null, now,
+                    starTrails = true)
+            }.isSuccess
+            JpegStackResult(saved.fileName, saved.displayPath, saved.contentUri, saved.filePath, frames.size, infoUpdated)
+        }
+    }
+
     private suspend fun runTiledManualStack(
         session: SessionSummary,
         frames: List<SessionFrame>,
@@ -2763,7 +2798,8 @@ class JpegStacker internal constructor(
         astroStretchApplied: Boolean,
         source: ManualStackingSource,
         manualSequenceReport: ManualSequenceIntegrationReport?,
-        processedAtMillis: Long
+        processedAtMillis: Long,
+        starTrails: Boolean = false
     ) {
         val processedAt = SimpleDateFormat(
             "yyyy-MM-dd HH:mm:ss",
@@ -2773,6 +2809,7 @@ class JpegStacker internal constructor(
             appendLine()
             appendLine("processedFile: Processed/$fileName")
             appendLine("processedFrames: $frameCount")
+            if (starTrails) appendLine("method: StarTrails / Lighten")
             appendLine("source=${source.metadataValue}")
             appendLine("alignmentEnabled: $alignmentEnabled")
             appendLine("astroStretchApplied: $astroStretchApplied")

@@ -122,7 +122,8 @@ enum class ProcessedResultType(val title: String) {
     STARS_ONLY_PREVIEW("Превью звёзд"),
     EDITED("Отредактировано"),
     UNKNOWN("Неизвестный результат"),
-    EXPERIMENTAL_STARS("Experimental Stars")
+    EXPERIMENTAL_STARS("Experimental Stars"),
+    STAR_TRAILS("Звёздные треки")
 }
 
 internal fun processedResultTypeForFileName(fileName: String): ProcessedResultType =
@@ -132,6 +133,8 @@ internal fun processedResultTypeForFileName(fileName: String): ProcessedResultTy
     ) {
         processedResultTypeForFileName("${fileName.substringBeforeLast('.')}.jpg")
     } else when {
+        fileName.startsWith("StarTrails_") && fileName.endsWith(".jpg", ignoreCase = true) ->
+            ProcessedResultType.STAR_TRAILS
         fileName.startsWith("StackedDarkAligned_") &&
             fileName.endsWith(".jpg", ignoreCase = true) ->
             ProcessedResultType.DARK_ALIGNED_STACK

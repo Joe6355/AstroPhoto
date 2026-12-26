@@ -194,7 +194,7 @@ class CameraPreviewView @JvmOverloads constructor(
     private var finderPreviewOnly = false
     private var useFinderTransform = false
     private var onFinderFrame: ((FinderFrame?) -> Unit)? = null
-    private var finderOptics: FinderOptics? = null
+    private var finderFrame = FinderFrame(null)
     private var finderFrameDisplayed = false
     private var finderDisplayRotation = -1
     private var activeTapFocusRegion: MeteringRectangle? = null
@@ -273,7 +273,7 @@ class CameraPreviewView @JvmOverloads constructor(
                 val notify = onFinderFrame ?: return
                 if (!finderFrameDisplayed) {
                     finderFrameDisplayed = true
-                    notify(FinderFrame(finderOptics))
+                    notify(finderFrame)
                 }
             }
         }
@@ -909,6 +909,12 @@ class CameraPreviewView @JvmOverloads constructor(
         val started = if (hardwareClockMatches) sensorTimestamp else callbackTimestamp
         val exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: return null
         if (sensorTimestamp <= 0 || started <= 0 || exposure <= 0) return null
+        val optics = jpegFinderOptics(result, logical, width, height, 0) ?: return null
+        return StarJpegMetadata(optics, StarExposureTiming(started, exposure, SystemClock.elapsedRealtimeNanos(), hardwareClockMatches))
+    }
+
+    private fun jpegFinderOptics(result: TotalCaptureResult, logical: CameraCharacteristics,
+                                 width: Int, height: Int, turns: Int): FinderOptics? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             kotlin.math.abs((result.get(CaptureResult.CONTROL_ZOOM_RATIO) ?: 1f) - 1f) > 0.02f) return null
         val active = logical.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return null
@@ -929,8 +935,7 @@ class CameraPreviewView @JvmOverloads constructor(
             ?: lens.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.singleOrNull() ?: return null
         val cropWidthMm = physical.width.toDouble() * lensArray.width() / pixels.width * crop.width() / active.width()
         val cropHeightMm = physical.height.toDouble() * lensArray.height() / pixels.height * crop.height() / active.height()
-        val optics = finderOptics(focal.toDouble(), cropWidthMm, cropHeightMm, width, height, sensorTurns = 0) ?: return null
-        return StarJpegMetadata(optics, StarExposureTiming(started, exposure, SystemClock.elapsedRealtimeNanos(), hardwareClockMatches))
+        return finderOptics(focal.toDouble(), cropWidthMm, cropHeightMm, width, height, turns)
     }
 
     private fun finishPairedStarJpeg(pending: PendingStarJpeg) {
@@ -1354,6 +1359,7 @@ class CameraPreviewView @JvmOverloads constructor(
         val physical = characteristics?.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
         val pixels = characteristics?.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
         val activeArray = characteristics?.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        val jpegSize = imageReader?.let { Size(it.width, it.height) }
         var lastFocal: Float? = null
         var lastCrop: Rect? = null
         return object : CameraCaptureSession.CaptureCallback() {
@@ -1366,10 +1372,15 @@ class CameraPreviewView @JvmOverloads constructor(
                 lastCrop = crop
                 val optics = finderOptics(focal.toDouble(), physical.width.toDouble() * crop.width() / pixels.width,
                     physical.height.toDouble() * crop.height() / pixels.height, size.width, size.height, sensorOrientation / 90)
+                // Preview and JPEG can use different aspect ratios. Only predict crossing the
+                // photo boundary when camera metadata describes a usable, centred crop.
+                val jpeg = jpegSize?.let {
+                    jpegFinderOptics(result, characteristics, it.width, it.height, sensorOrientation / 90)
+                }
                 mainHandler.post {
                     if (captureSession === session && active) {
-                        finderOptics = optics
-                        if (finderFrameDisplayed) onFinderFrame?.invoke(FinderFrame(optics))
+                        finderFrame = FinderFrame(optics, jpeg)
+                        if (finderFrameDisplayed) onFinderFrame?.invoke(finderFrame)
                     }
                 }
             }
@@ -1797,7 +1808,7 @@ class CameraPreviewView @JvmOverloads constructor(
         previewStarted = false
         if (finderFrameDisplayed) mainHandler.post { if (!finderFrameDisplayed) onFinderFrame?.invoke(null) }
         finderFrameDisplayed = false
-        finderOptics = null
+        finderFrame = FinderFrame(null)
         headlessPreviewFrameReceived = false
         previewPausedForExtendedCapture = false
         exposureAnalyzer.stop()

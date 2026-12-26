@@ -103,6 +103,9 @@ private val photoFixedTargets by lazy {
         .partition { (target, _) -> target.isDeepSky }
 }
 
+internal fun StarRay.catalogueTarget(): PlannerTarget? =
+    photoFixedTargets.second.firstOrNull { (this dot it.second) >= samePhotoStar }?.first
+
 internal data class PhotoPoint(val x: Float, val y: Float) {
     fun ray(width: Int, height: Int, focal: Double) = withRay(width, height, focal, ::StarRay)
 
@@ -354,9 +357,9 @@ internal class PhotoStarMatcher(
         // A dense catalogue region can agree with a handful of random points. The rest of the
         // measured field must also support the solution before any label is displayed.
         if (matches.size < PHOTO_STAR_MIN_MATCHES || matches.size < points.size * 0.45) return null
-        val (deepSkyTargets, starTargets) = photoFixedTargets
+        val deepSkyTargets = photoFixedTargets.first
         val matchedTargets = matches.keys.associateWith { index ->
-            starTargets.firstOrNull { (directions[index] dot it.second) >= samePhotoStar }?.first
+            directions[index].catalogueTarget()
         }
         val labels = matches.entries.sortedBy { it.key }.mapNotNull { (index, match) ->
             names[index]?.let { name ->

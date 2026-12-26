@@ -154,6 +154,33 @@ class SessionAlbumDeviceTest {
         waitFor("Результатов пока нет")
     }
 
+    @Test fun starTrailsSheetCreatesSeparatePngAndOpensEditor() {
+        openAlbum(2, transitionsEnabled = false)
+        compose.onNodeWithTag("session-details-list").performScrollToNode(hasText("Звёздные треки"))
+        compose.onNodeWithText("Звёздные треки").performClick()
+        waitFor("Кадров для треков · 2")
+        compose.onNodeWithText("Ручная обработка").assertDoesNotExist()
+        compose.onNodeWithTag("trails-start").performScrollTo().assertIsEnabled()
+        compose.waitForIdle()
+        saveSkyScreen("trails")
+        compose.onNodeWithTag("trails-start").performClick()
+        waitFor("Редактор")
+        compose.onNodeWithText("Не удалось прочитать изображение").assertDoesNotExist()
+        val resolver = context.contentResolver
+        val names = mutableListOf<String>()
+        resolver.query(processedImagesCollection(), arrayOf("_display_name", "mime_type"),
+            "relative_path = ?", arrayOf("${path}Processed/"), null)!!.use { cursor ->
+            while (cursor.moveToNext()) {
+                names += cursor.getString(0)
+                assertEquals("image/png", cursor.getString(1))
+            }
+        }
+        assertTrue(names.toString(), names.single().let { it.startsWith("StarTrails_") && it.endsWith(".png") })
+        assertEquals(2, runBlocking { SessionFramesRepository(context).loadFrames(session) }.count {
+            it.category == SessionFrameCategory.LIGHTS_JPEG
+        })
+    }
+
     @Test fun manualProcessingFromSheetOpensEditor() {
         openAlbum()
         compose.onNodeWithText("Улучшить фото").performClick()

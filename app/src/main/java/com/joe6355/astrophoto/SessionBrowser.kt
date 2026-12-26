@@ -417,6 +417,7 @@ fun SessionsScreen(
     var showTargets by remember { mutableStateOf(false) }
     var openedPhoto by rememberSaveable { mutableStateOf<Uri?>(null) }
     var showPhotoFigures by rememberSaveable { mutableStateOf(false) }
+    var showCollection by rememberSaveable { mutableStateOf(false) }
     var journalPhoto by remember { mutableStateOf<Pair<ImageSourceReference, PlannerTarget>?>(null) }
     val selectPhoto = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) openedPhoto = uri
@@ -464,7 +465,9 @@ fun SessionsScreen(
         if (selectedTarget == null) sessions else sessions.filter { it.lightFrames > 0 && it.skyTarget == selectedTarget }
     }
 
-    AstroScaffold(title = "Ваши съёмки", onBack = onBack) {
+    AstroScaffold(title = "Ваши съёмки", onBack = onBack, actions = {
+        AstroTextButton("Коллекция", { showCollection = true }, Modifier.testTag("open-sky-collection"))
+    }) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -573,6 +576,7 @@ fun SessionsScreen(
         }
     }
     openedPhoto?.let { uri -> SavedPhotoDialog(uri) { openedPhoto = null } }
+    if (showCollection) SkyCollectionDialog(sessions) { showCollection = false }
     if (showPhotoFigures) PhotoFigureJournalDialog(sessions, onOpen = { photo, target -> journalPhoto = photo to target }) {
         showPhotoFigures = false
     }
@@ -741,6 +745,7 @@ fun SessionDetailsScreen(
     var albumFrames by remember(session.folderName) { mutableStateOf<List<SessionFrame>>(emptyList()) }
     var openFrameKey by remember { mutableStateOf<String?>(null) }
     var processingOpened by remember(session.folderName) { mutableStateOf(false) }
+    var starTrails by remember(session.folderName) { mutableStateOf(false) }
     val stacker = rememberStacker(session.folderName)
     var showingProcessedResults by remember { mutableStateOf(false) }
     var pendingEditorFileName by remember(session.folderName) {
@@ -1108,6 +1113,7 @@ fun SessionDetailsScreen(
                             }, modifier = Modifier.testTag(AstroTestTags.ProcessingProgress))
                     } else {
                         AstroPrimaryButton(onClick = {
+                            starTrails = false
                             processingOpened = true
                             panel = AlbumPanel.PROCESSING
                         }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -1123,6 +1129,14 @@ fun SessionDetailsScreen(
                             enabled = !busy) { panel = AlbumPanel.SCAN }
                         HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
                     }
+                    AlbumAction(R.drawable.ic_album_trails, "Звёздные треки",
+                        if (count < 2) "Нужно хотя бы два светлых JPEG" else "Дуги звёзд из серии со штатива",
+                        enabled = count >= 2 && !busy) {
+                        starTrails = true
+                        processingOpened = true
+                        panel = AlbumPanel.PROCESSING
+                    }
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
                     AlbumAction(R.drawable.ic_album_movie, "Создать таймлапс", "Видео из серии снимков",
                         enabled = !busy) { panel = AlbumPanel.TIMELAPSE }
                     HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f))
@@ -1143,9 +1157,10 @@ fun SessionDetailsScreen(
             onOpenResults = { panel = null; showingProcessedResults = true },
             operationsEnabled = !exportInProgress && !timelapseInProgress && !managementInProgress,
             stacker = stacker,
+            starTrails = starTrails,
             panel = { content ->
                 if (panel == AlbumPanel.PROCESSING) {
-                    SessionAlbumSheet("Улучшить фото", closePanel) { content() }
+                    SessionAlbumSheet(if (starTrails) "Звёздные треки" else "Улучшить фото", closePanel) { content() }
                 }
             }
         )

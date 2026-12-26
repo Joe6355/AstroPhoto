@@ -39,14 +39,16 @@ internal class PhotoStarRecognizer(assets: AssetManager) {
 internal fun openPhotoStarMatcher(assets: AssetManager): PhotoStarMatcher {
     val directions = StarAlignmentCatalogue.read(assets.open(StarAlignmentCatalogue.ASSET)).equatorial
     val patterns = PhotoStarPatterns.read(assets.open(PhotoStarPatterns.ASSET), directions.size)
-    val names = assets.open("photo-star-names.tsv").bufferedReader().useLines { lines ->
+    return PhotoStarMatcher(directions, patterns, photoStarNames(assets))
+}
+
+internal fun photoStarNames(assets: AssetManager): Map<Int, String> =
+    assets.open("photo-star-names.tsv").bufferedReader().useLines { lines ->
         lines.associate { line ->
             val tab = line.indexOf('\t')
             line.substring(0, tab).toInt() to line.substring(tab + 1)
         }
     }
-    return PhotoStarMatcher(directions, patterns, names)
-}
 
 internal fun Bitmap.toArgbPixelImage(): ArgbPixelImage {
     val pixels = IntArray(width * height)

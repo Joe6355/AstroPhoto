@@ -53,6 +53,8 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     var choosingPlace by rememberSaveable { mutableStateOf(false) }
     var finding by rememberSaveable { mutableStateOf(false) }
     var showingMap by rememberSaveable { mutableStateOf(false) }
+    var showingCalendar by rememberSaveable { mutableStateOf(false) }
+    var showingLights by rememberSaveable { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf(PlannerTarget.PLEIADES) }
     var forecast by rememberSaveable { mutableStateOf(false) }
     var showBelowHorizon by rememberSaveable { mutableStateOf(false) }
@@ -72,6 +74,18 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     val now = plannerNow()
     var calibration by remember(place) { mutableStateOf<FinderCorrection?>(null) }
     val mapState = rememberSaveableStateHolder()
+    val plannerScroll = rememberScrollState()
+    if (showingLights) {
+        LightAtlasScreen(place, onBack = { showingLights = false }, onSelect = {
+            choose(it, false)
+            showingLights = false
+        })
+        return
+    }
+    if (showingCalendar) {
+        SkyCalendarScreen(place, now.atZone(place.zone).toLocalDate()) { showingCalendar = false }
+        return
+    }
     val aimAt = { selected: PlannerTarget ->
         target = selected
         finding = true
@@ -89,7 +103,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         AstroTopBar("План съёмки", onBack = onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
+        Column(Modifier.fillMaxSize().verticalScroll(plannerScroll).padding(horizontal = 18.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column {
                 Text("Сейчас на небе", style = MaterialTheme.typography.headlineSmall)
@@ -98,6 +112,12 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
             }
             AstroSecondaryButton("${place.name}  ·  Сменить место", { choosingPlace = true }, Modifier.fillMaxWidth())
             AstroSecondaryButton("Карта неба", { showingMap = true }, Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AstroSecondaryButton("Календарь событий", { showingCalendar = true },
+                    Modifier.weight(1f).fillMaxHeight().testTag("open-sky-calendar"))
+                AstroSecondaryButton("Карта засветки", { showingLights = true },
+                    Modifier.weight(1f).fillMaxHeight().testTag("open-light-atlas"))
+            }
             AstroTextButton(if (forecast) "Скрыть прогноз" else "Прогноз на 7 ночей", { forecast = !forecast })
             if (forecast) NightForecast(place, target, now) { target = it }
             if (above.isNotEmpty()) {

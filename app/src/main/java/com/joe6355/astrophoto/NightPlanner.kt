@@ -193,9 +193,9 @@ internal data class PlannerNight(
 }
 
 private const val DAY_MILLIS = 86_400_000.0
-private val Instant.astroTime get() = Time.fromMillisecondsSince1970(toEpochMilli())
+internal val Instant.astroTime get() = Time.fromMillisecondsSince1970(toEpochMilli())
 
-private fun position(body: Body, observer: Observer, instant: Instant): Topocentric {
+internal fun position(body: Body, observer: Observer, instant: Instant): Topocentric {
     val time = instant.astroTime
     val coordinates = equator(body, time, observer, EquatorEpoch.OfDate, Aberration.Corrected)
     return horizon(time, observer, coordinates.ra, coordinates.dec, Refraction.None)

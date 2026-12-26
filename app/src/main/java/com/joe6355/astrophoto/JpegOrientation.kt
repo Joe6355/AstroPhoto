@@ -135,8 +135,6 @@ private fun readOrientation(openStream: () -> InputStream?): JpegOrientation = r
     }
 }.getOrDefault(JpegOrientation.NORMAL)
 
-/** Decodes bounded source regions, applying all eight EXIF orientations without a full Bitmap. */
-@Suppress("DEPRECATION")
 internal suspend fun cacheOrientedJpeg(
     openStream: () -> InputStream?,
     files: TemporaryPipelineFiles,
@@ -144,6 +142,29 @@ internal suspend fun cacheOrientedJpeg(
     budget: JpegMemoryBudget,
     onProgress: suspend (Int, Int) -> Unit = { _, _ -> }
 ): FileBackedImage {
+    var writer: FileBackedImageWriter? = null
+    try {
+        streamOrientedJpeg(openStream, files, label, budget, 0, onProgress, onSize = { width, height ->
+            files.requireSpace(width.toLong() * height * 4L)
+            writer = FileBackedImageWriter(files.file("$label.argb"), width, height)
+        }) { x, y, w, h, pixels -> checkNotNull(writer).writeTile(x, y, w, h, pixels) }
+        return checkNotNull(writer).finish()
+    } finally { writer?.close() }
+}
+
+/** Decodes bounded source regions, applying all eight EXIF orientations without a full Bitmap.
+ * The tile buffer is reused and must be consumed before the callback returns. */
+@Suppress("DEPRECATION")
+internal suspend fun streamOrientedJpeg(
+    openStream: () -> InputStream?,
+    files: TemporaryPipelineFiles,
+    label: String,
+    budget: JpegMemoryBudget,
+    extraArgbBuffers: Int,
+    onProgress: suspend (Int, Int) -> Unit,
+    onSize: (Int, Int) -> Unit,
+    onTile: (Int, Int, Int, Int, IntArray) -> Unit
+) {
     val compressed = files.file("$label-source.jpg")
     try {
         openStream()?.use { source ->
@@ -163,56 +184,53 @@ internal suspend fun cacheOrientedJpeg(
         try {
             val (width, height) = orientedDimensions(decoder.width, decoder.height, orientation)
             requireValidPngDimensions(width, height)
-            files.requireSpace(width.toLong() * height * 4L)
+            onSize(width, height)
             // Decode broad strips when memory permits. Adjacent small regions make
             // the JPEG decoder revisit the same scanlines for each horizontal tile.
             val normal = orientation == JpegOrientation.NORMAL
             val stripHeight = (1_048_576 / decoder.width).coerceIn(16, 512)
             val tile = budget.chooseTile(decoder.width, decoder.height, decoder.width, stripHeight,
-                argbBuffers = if (normal) 2 else 3, floatBuffers = 0, residentBytes = width * 4L + 2L * 1024 * 1024)
+                argbBuffers = (if (normal) 2 else 3) + extraArgbBuffers, floatBuffers = 0, residentBytes = width * 4L + 2L * 1024 * 1024)
             if (!tile.accepted) {
                 throw InsufficientJpegMemoryException(
                     tile.estimatedBytes, budget.safeWorkingBudgetBytes, "jpeg-decode"
                 )
             }
-            FileBackedImageWriter(files.file("$label.argb"), width, height).use { writer ->
-                val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-                val pixels = IntArray(tile.tileWidth * tile.tileHeight)
-                val oriented = if (normal) pixels else IntArray(pixels.size)
-                for (top in 0 until decoder.height step tile.tileHeight) {
-                    for (left in 0 until decoder.width step tile.tileWidth) {
-                        currentCoroutineContext().ensureActive()
-                        val rawWidth = minOf(tile.tileWidth, decoder.width - left)
-                        val rawHeight = minOf(tile.tileHeight, decoder.height - top)
-                        val bitmap = decoder.decodeRegion(Rect(left, top, left + rawWidth, top + rawHeight), options)
-                            ?: error("Не удалось декодировать участок JPEG")
-                        try {
-                            bitmap.getPixels(pixels, 0, rawWidth, 0, 0, rawWidth, rawHeight)
-                            if (normal) {
-                                writer.writeTile(left, top, rawWidth, rawHeight, pixels)
-                                continue
-                            }
-                            val corners = listOf(left to top, left + rawWidth - 1 to top + rawHeight - 1)
-                                .map { (x, y) -> orientedPixel(x, y, decoder.width, decoder.height, orientation) }
-                            val destLeft = corners.minOf { it.first }
-                            val destTop = corners.minOf { it.second }
-                            val destWidth = if (orientation.swapsDimensions) rawHeight else rawWidth
-                            val destHeight = if (orientation.swapsDimensions) rawWidth else rawHeight
-                            val origin = corners.first()
-                            val nextX = orientedPixel(left + 1, top, decoder.width, decoder.height, orientation)
-                            val nextY = orientedPixel(left, top + 1, decoder.width, decoder.height, orientation)
-                            val originIndex = (origin.second - destTop) * destWidth + origin.first - destLeft
-                            val stepX = (nextX.second - origin.second) * destWidth + nextX.first - origin.first
-                            val stepY = (nextY.second - origin.second) * destWidth + nextY.first - origin.first
-                            for (y in 0 until rawHeight) for (x in 0 until rawWidth) {
-                                oriented[originIndex + y * stepY + x * stepX] = pixels[y * rawWidth + x]
-                            }
-                            writer.writeTile(destLeft, destTop, destWidth, destHeight, oriented)
-                        } finally { bitmap.recycle() }
-                    }
-                    onProgress(minOf(top + tile.tileHeight, decoder.height), decoder.height)
+            val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            val pixels = IntArray(tile.tileWidth * tile.tileHeight)
+            val oriented = if (normal) pixels else IntArray(pixels.size)
+            for (top in 0 until decoder.height step tile.tileHeight) {
+                for (left in 0 until decoder.width step tile.tileWidth) {
+                    currentCoroutineContext().ensureActive()
+                    val rawWidth = minOf(tile.tileWidth, decoder.width - left)
+                    val rawHeight = minOf(tile.tileHeight, decoder.height - top)
+                    val bitmap = decoder.decodeRegion(Rect(left, top, left + rawWidth, top + rawHeight), options)
+                        ?: error("Не удалось декодировать участок JPEG")
+                    try {
+                        bitmap.getPixels(pixels, 0, rawWidth, 0, 0, rawWidth, rawHeight)
+                        if (normal) {
+                            onTile(left, top, rawWidth, rawHeight, pixels)
+                            continue
+                        }
+                        val corners = listOf(left to top, left + rawWidth - 1 to top + rawHeight - 1)
+                            .map { (x, y) -> orientedPixel(x, y, decoder.width, decoder.height, orientation) }
+                        val destLeft = corners.minOf { it.first }
+                        val destTop = corners.minOf { it.second }
+                        val destWidth = if (orientation.swapsDimensions) rawHeight else rawWidth
+                        val destHeight = if (orientation.swapsDimensions) rawWidth else rawHeight
+                        val origin = corners.first()
+                        val nextX = orientedPixel(left + 1, top, decoder.width, decoder.height, orientation)
+                        val nextY = orientedPixel(left, top + 1, decoder.width, decoder.height, orientation)
+                        val originIndex = (origin.second - destTop) * destWidth + origin.first - destLeft
+                        val stepX = (nextX.second - origin.second) * destWidth + nextX.first - origin.first
+                        val stepY = (nextY.second - origin.second) * destWidth + nextY.first - origin.first
+                        for (y in 0 until rawHeight) for (x in 0 until rawWidth) {
+                            oriented[originIndex + y * stepY + x * stepX] = pixels[y * rawWidth + x]
+                        }
+                        onTile(destLeft, destTop, destWidth, destHeight, oriented)
+                    } finally { bitmap.recycle() }
                 }
-                return writer.finish()
+                onProgress(minOf(top + tile.tileHeight, decoder.height), decoder.height)
             }
         } finally { decoder.recycle() }
     } finally { compressed.delete() }

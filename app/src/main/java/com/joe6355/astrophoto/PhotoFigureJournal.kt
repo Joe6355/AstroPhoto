@@ -39,8 +39,24 @@ private val journalTargetsById = PlannerTarget.entries.associateBy { it.name }
 private val journalFiguresByName = PlannerTarget.entries.filter { it.pattern != null }.associateBy { it.photoFigureLabel }
 private val messierSearch = Regex("[mм]\\s*\\d+")
 
+internal fun journalSearchTerm(query: String): String {
+    val trimmed = query.trim().lowercase(Locale.ROOT)
+    return if (trimmed.matches(messierSearch)) trimmed.filterNot(Char::isWhitespace).replace('м', 'm') else trimmed
+}
+
+internal fun PlannerTarget.matchesJournalTerm(term: String): Boolean {
+    val messier = when (this) {
+        PlannerTarget.ANDROMEDA -> "M31"
+        PlannerTarget.ORION -> "M42"
+        PlannerTarget.PLEIADES -> "M45"
+        else -> null
+    }
+    return label.contains(term, true) || photoFigureLabel.contains(term, true) || messier?.equals(term, true) == true
+}
+
 internal data class PhotoFigureEntry(val photo: ImageSourceReference, val figures: Set<String>,
-    val targets: Set<PlannerTarget> = emptySet()) {
+    val targets: Set<PlannerTarget> = emptySet(), val starIndices: List<Int> = emptyList(),
+    val confirmed: Set<PlannerTarget> = emptySet()) {
     val catalogueMatches get() = targets + figures.mapNotNull { journalFiguresByName[it] }
 }
 
@@ -62,6 +78,7 @@ internal fun photoFigureSessionFolder(photo: ImageSourceReference): String? {
 internal object PhotoFigureJournal {
     // Positions refer to the pinned HYG 4.1 catalogue in brightness order.
     private const val STAR_INDEX = "hyg41"
+    private const val CONFIRMED = "confirmedDeepSky"
     private val changes = MutableStateFlow(0L)
     val revision = changes.asStateFlow()
 
@@ -99,6 +116,16 @@ internal object PhotoFigureJournal {
             if (resolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission } &&
                 runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isFailure) return false
         }
+        return saveEntry(context, key, reference, figures, targets, starIndices)
+    }
+
+    @Synchronized
+    private fun saveEntry(context: Context, key: String, reference: ImageSourceReference, figures: Set<String>,
+                          targets: Set<PlannerTarget>, starIndices: List<Int>): Boolean {
+        val prefs = preferences(context)
+        val old = prefs.getString(key, null)
+        val kept = old?.let { runCatching { JSONObject(it).targetSet(CONFIRMED) }.getOrNull() }
+            .orEmpty().filter { it.isDeepSky && it in targets }
         val json = JSONObject().apply {
             put("name", reference.displayName)
             put("path", reference.relativePath)
@@ -107,30 +134,60 @@ internal object PhotoFigureJournal {
             put("figures", JSONArray(figures.sorted()))
             put("targets", JSONArray(targets.map { it.name }.sorted()))
             put(STAR_INDEX, JSONArray(starIndices.sorted()))
+            if (kept.isNotEmpty()) put(CONFIRMED, JSONArray(kept.map { it.name }.sorted()))
         }.toString()
-        if (prefs.getString(key, null) != json) {
+        if (old != json) {
             prefs.edit().putString(key, json).apply()
             changes.update { it + 1 }
         }
         return true
     }
 
-    fun entries(context: Context, requiredStar: Int? = null): List<PhotoFigureEntry> = preferences(context).all.values.mapNotNull { value ->
+    private fun JSONObject.targetSet(field: String): Set<PlannerTarget> {
+        val array = optJSONArray(field) ?: return emptySet()
+        return (0 until array.length()).mapNotNull { journalTargetsById[array.optString(it)] }.toSet()
+    }
+
+    // Keep visual confirmations on the indexed source, separate from computed sky positions.
+    @Synchronized
+    fun confirm(context: Context, indexedPhoto: ImageSourceReference, target: PlannerTarget, visible: Boolean): Boolean {
+        if (!target.isDeepSky) return false
+        val key = indexedPhoto.journalKey() ?: return false
+        val prefs = preferences(context)
+        val item = prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return false
+        if (target !in item.targetSet("targets")) return false
+        val confirmed = item.targetSet(CONFIRMED)
+        val updated = if (visible) confirmed + target else confirmed - target
+        if (updated.isEmpty()) item.remove(CONFIRMED)
+        else item.put(CONFIRMED, JSONArray(updated.map { it.name }.sorted()))
+        prefs.edit().putString(key, item.toString()).apply()
+        changes.update { it + 1 }
+        return true
+    }
+
+    fun entries(context: Context, requiredStar: Int? = null, includeStars: Boolean = false): List<PhotoFigureEntry> {
+        return preferences(context).all.values.mapNotNull { value ->
+            parseEntry(value, requiredStar, includeStars)
+        }
+    }
+
+    private fun parseEntry(value: Any?, requiredStar: Int?, includeStars: Boolean): PhotoFigureEntry? =
         runCatching {
             val item = JSONObject(value as String)
             if (requiredStar != null) {
-                val stars = item.optJSONArray(STAR_INDEX) ?: return@mapNotNull null
-                if ((0 until stars.length()).none { stars.optInt(it, -1) == requiredStar }) return@mapNotNull null
+                val stars = item.optJSONArray(STAR_INDEX) ?: return@runCatching null
+                if ((0 until stars.length()).none { stars.optInt(it, -1) == requiredStar }) return@runCatching null
             }
             val names = item.getJSONArray("figures")
-            val targets = item.optJSONArray("targets") ?: JSONArray()
+            val indices = if (includeStars) item.optJSONArray(STAR_INDEX) else null
             PhotoFigureEntry(ImageSourceReference(item.getString("name"),
                 item.optString("path").takeIf(String::isNotBlank), item.optString("uri").takeIf(String::isNotBlank),
                 item.optString("file").takeIf(String::isNotBlank)),
                 (0 until names.length()).map { names.getString(it) }.toSet(),
-                (0 until targets.length()).mapNotNull { journalTargetsById[targets.optString(it)] }.toSet())
+                item.targetSet("targets"), indices?.let { values ->
+                    List(values.length()) { values.optInt(it, -1) }.filter { it >= 0 }
+                }.orEmpty(), item.targetSet(CONFIRMED))
         }.getOrNull()
-    }
 
     private fun recognised(context: Context, indexed: List<PhotoFigureEntry>, target: PlannerTarget?,
                            sessions: List<SessionSummary>): List<PhotoJournalMatch> {
@@ -192,7 +249,7 @@ internal object PhotoFigureJournal {
     }
 }
 
-private enum class JournalCategory(val plural: String, val singular: String, val symbol: String) {
+internal enum class JournalCategory(val plural: String, val singular: String, val symbol: String) {
     FIGURES("Созвездия и астеризмы", "Созвездие или астеризм", "✧"),
     STARS("Звёзды", "Звезда", "✦"),
     GALAXIES("Галактики", "Галактика", "◎"),
@@ -201,7 +258,7 @@ private enum class JournalCategory(val plural: String, val singular: String, val
     SOLAR_SYSTEM("Солнечная система", "Солнечная система", "☾")
 }
 
-private val PlannerTarget.journalCategory: JournalCategory get() = when (deepSkyKind) {
+internal val PlannerTarget.journalCategory: JournalCategory get() = when (deepSkyKind) {
     DeepSkyKind.GALAXY -> JournalCategory.GALAXIES
     DeepSkyKind.CLUSTER -> JournalCategory.CLUSTERS
     DeepSkyKind.NEBULA -> JournalCategory.NEBULAE
@@ -240,11 +297,10 @@ internal fun PhotoFigureJournalDialog(sessions: List<SessionSummary>?, onOpen: (
         entries.orEmpty().flatMap { it.catalogueMatches }.toSet() + sessionsByTarget.keys.filterNotNull()
     }
     val targets = remember(query, available, category, onlyAvailable) {
-        val trimmed = query.trim().lowercase(Locale.ROOT)
-        val filter = if (trimmed.matches(messierSearch)) trimmed.filterNot(Char::isWhitespace).replace('м', 'm') else trimmed
+        val filter = journalSearchTerm(query)
         PlannerTarget.entries.filter { target ->
             (category == null || target.journalCategory == category) && (!onlyAvailable || target in available) &&
-                (target.label.contains(filter, ignoreCase = true) || target.photoFigureLabel.contains(filter, ignoreCase = true))
+                target.matchesJournalTerm(filter)
         }.sortedWith(
             compareByDescending<PlannerTarget> { it.name.equals(filter, ignoreCase = true) }
                 .thenByDescending { it in available }.thenBy { it.photoFigureLabel }

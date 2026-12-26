@@ -212,20 +212,23 @@ fun resolveStackingSource(
     )
 }
 
-fun commonDarkCrop(entries: List<CropManifestEntry>): CropManifestEntry {
-    require(entries.isNotEmpty()) { "Cropped light frames are required" }
-    val first = entries.first()
-    val sameArea = entries.all {
+internal fun sameCropArea(entries: List<CropManifestEntry>): Boolean {
+    val first = entries.firstOrNull() ?: return false
+    return entries.all {
         it.normalizedRect == first.normalizedRect &&
             it.pixelRect == first.pixelRect &&
             it.originalWidth == first.originalWidth &&
             it.originalHeight == first.originalHeight
     }
-    require(sameArea) {
+}
+
+fun commonDarkCrop(entries: List<CropManifestEntry>): CropManifestEntry {
+    require(entries.isNotEmpty()) { "Cropped light frames are required" }
+    require(sameCropArea(entries)) {
         "Average + Dark requires the same crop area for all selected frames. " +
             "Use Apply to all or process without Dark Frames."
     }
-    return first
+    return entries.first()
 }
 
 fun deterministicCropFileName(originalKey: String): String {

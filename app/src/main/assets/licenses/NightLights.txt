@@ -1,0 +1,31 @@
+AstroPhoto offline night lights layer
+
+T. Hengl (2025), Annual time series of global VIIRS nighttime lights for
+2000-2024 at 500-m spatial resolution extrapolated using logistic regression.
+Only the 2024 annual average was used.
+https://doi.org/10.5281/zenodo.17294744
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Original Annual VNL V2 from the Earth Observation Group, Colorado School of Mines.
+C. D. Elvidge, M. Zhizhin, T. Ghosh, F. C. Hsu and J. Taneja (2021).
+Annual time series of global VIIRS nighttime lights derived from monthly
+averages, 2012 to 2019. Remote Sensing 13(5), 922.
+https://doi.org/10.3390/rs13050922
+
+Land and lakes from Natural Earth v5.1.2, 1:50m, public domain.
+https://www.naturalearthdata.com/about/terms-of-use/
+https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson
+
+Modified by AstroPhoto by pooling 6x6 pixels and applying spatial averages.
+The six relative levels are derived from light
+intensity in the source map and its surroundings. They are not sky
+brightness measurements, Bortle classes or a current observation.
+Water and areas outside the selected latitude range are masked.
+Place names use GeoNames. See GeoNames.txt for attribution and licence.
+The data providers do not endorse this derived map.
+
+Meteor shower reference longitudes and radiants
+International Meteor Organization, Meteor Shower Calendar 2027, Table 5.
+https://www.imo.net/files/meteor-shower/cal2027.pdf
+Astronomical calculations use Astronomy Engine. See AstronomyEngine.txt.
