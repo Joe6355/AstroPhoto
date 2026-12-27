@@ -42,7 +42,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -137,7 +136,7 @@ private fun AstroPhotoApp(
     val splashVisible = showSplash || advertising?.appOpenShowing == true
     val lightBars = !splashVisible && appSettings.themeMode == AppThemeMode.LIGHT.name
     val window = context.findComponentActivity()?.window
-    SideEffect {
+    LaunchedEffect(window, lightBars) {
         if (window != null) {
             val bars = WindowCompat.getInsetsController(window, window.decorView)
             bars.isAppearanceLightStatusBars = lightBars
@@ -197,7 +196,7 @@ private fun AstroPhotoApp(
     LaunchedEffect(currentScreen) {
         if (currentScreen == AppScreen.Diagnostics) {
             recentSession = try {
-                SessionBrowserRepository(context.applicationContext).loadSessions().maxByOrNull { it.createdAtMillis }
+                SessionBrowserRepository(context.applicationContext).loadSessions().firstOrNull()
             } catch (_: SecurityException) {
                 null
             }

@@ -260,7 +260,8 @@ private fun PlannerTargetRow(target: PlannerTarget, position: Topocentric, first
     }
     val top = if (first) 20.dp else 0.dp
     val bottom = if (last) 20.dp else 0.dp
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(colors.surface)
+    val corners = if (first || last) Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)) else Modifier
+    Row(Modifier.fillMaxWidth().then(corners).background(colors.surface)
         .heightIn(min = 60.dp).testTag("planner-target-${target.name}")
         .semantics { stateDescription = skyDirectionWords(position.azimuth, position.altitude) }
         .clickable(role = Role.Button) { onClick(target) }.padding(horizontal = 12.dp, vertical = 9.dp),

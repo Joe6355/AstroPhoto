@@ -4,11 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,8 +31,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -44,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -51,18 +48,32 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas as BitmapCanvas
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlin.random.Random
 import com.joe6355.astrophoto.AppScreen
 import com.joe6355.astrophoto.ui.theme.AstroColors
@@ -74,20 +85,91 @@ enum class OrbitScene(val label: String) {
     CONSTELLATIONS("Созвездия"), ECLIPSE("Затмение")
 }
 
+private val stars = Random(6355).let { random ->
+    List(480) { Triple(random.nextFloat(), random.nextFloat(), random.nextFloat()) }
+}
+
+// A display list would replay every gradient and star on the GPU on each pulse.
+// Rasterize once per size and palette, capped at 4 MiB and owned by this screen.
+@Composable
+private fun StaticSky(modifier: Modifier, milkyWay: Boolean, background: Color, accent: Color, starlight: Color) {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    var bounds by remember { mutableStateOf(IntSize.Zero) }
+    var sky by remember(background, accent, starlight) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(bounds, milkyWay, density, direction, background, accent, starlight) {
+        val pixels = bounds
+        if (pixels.width == 0 || pixels.height == 0) return@LaunchedEffect
+        sky = withContext(Dispatchers.Default) {
+            val scale = sqrt(1_048_576f / (pixels.width.toFloat() * pixels.height)).coerceAtMost(1f)
+            val image = ImageBitmap((pixels.width * scale).toInt().coerceAtLeast(1),
+                (pixels.height * scale).toInt().coerceAtLeast(1))
+            CanvasDrawScope().draw(Density(density.density * scale), direction, BitmapCanvas(image),
+                Size(image.width.toFloat(), image.height.toFloat())) {
+                drawRect(Brush.linearGradient(listOf(background, lerp(background, accent, 0.16f), background)))
+                // Keep atmospheric light behind crisp, pixel-scale star cores.
+                val glow = size.width * if (milkyWay) 0.38f else 0.27f
+                repeat(14) { index ->
+                    val center = Offset(size.width * (0.26f + index * 0.045f), size.height * (1f - index * 0.072f))
+                    drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.025f), Color.Transparent),
+                        center, glow), glow, center)
+                }
+                stars.forEachIndexed { index, (x, y, brightness) ->
+                    val center = Offset(size.width * x, size.height * y)
+                    val twinkle = 0.9f + 0.1f * kotlin.math.sin(index.toFloat())
+                    if (index % 91 == 0) {
+                        drawCircle(Brush.radialGradient(listOf(starlight.copy(alpha = 0.35f), Color.Transparent),
+                            center, 2.5.dp.toPx()), 2.5.dp.toPx(), center)
+                    }
+                    drawCircle(starlight.copy(alpha = (0.38f + brightness * 0.62f) * twinkle),
+                        (0.35f + brightness * 0.55f).dp.toPx(), center)
+                }
+                if (milkyWay) {
+                    stars.take(240).forEach { (x, y, brightness) ->
+                        val bandY = 0.93f - x * 0.9f + (y - 0.5f) * 0.22f
+                        drawCircle(starlight.copy(alpha = 0.24f + brightness * 0.4f), 0.5.dp.toPx(),
+                            Offset(size.width * x, size.height * bandY))
+                    }
+                }
+            }
+            image.prepareToDraw()
+            image
+        }
+    }
+    Canvas(modifier.onSizeChanged { bounds = it }.graphicsLayer()) {
+        val image = sky
+        if (image == null) drawRect(background)
+        else drawImage(image, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+    }
+}
+
 @Composable
 fun OrbitArtwork(modifier: Modifier = Modifier, scene: OrbitScene = OrbitScene.METEORS, animated: Boolean = false) {
-    val phase = if (animated && LocalTransitionsEnabled.current) {
-        rememberInfiniteTransition(label = "sky").animateFloat(0f, 1f,
-            animationSpec = infiniteRepeatable(tween(40_000, easing = LinearEasing)), label = "starlight")
-    } else remember { mutableFloatStateOf(0f) }
-    // Keep fast motion on the display clock. Between meteors only the slow pulse
-    // changes, so there is no need to invalidate a full-screen layer at every vsync.
-    val visiblePhase = remember(scene, phase) {
-        derivedStateOf(structuralEqualityPolicy()) {
-            val t = phase.value
-            val moving = scene == OrbitScene.ECLIPSE ||
-                (scene == OrbitScene.METEORS && t * 3f % 1f < .18f)
-            if (moving) t else (t * 400).toInt() / 400f
+    val phase = remember { mutableFloatStateOf(0f) }
+    val active = animated && LocalTransitionsEnabled.current
+    LaunchedEffect(active, scene) {
+        if (!active) {
+            phase.floatValue = 0f
+            return@LaunchedEffect
+        }
+        val motion = coroutineContext[MotionDurationScale]
+        var previous = withInfiniteAnimationFrameMillis { it }
+        while (true) {
+            val scale = motion?.scaleFactor ?: 1f
+            if (scale <= 0f) {
+                phase.floatValue = 0f
+                snapshotFlow { motion?.scaleFactor ?: 1f }.first { it > 0f }
+                previous = withInfiniteAnimationFrameMillis { it }
+                continue
+            }
+            val frame = withInfiniteAnimationFrameMillis { it }
+            val time = (phase.floatValue + (frame - previous) / (40_000f * scale)) % 1f
+            previous = frame
+            phase.floatValue = time
+            // Between meteors, let the frame clock sleep instead of sampling it at 120 Hz.
+            if (scene != OrbitScene.ECLIPSE && (scene != OrbitScene.METEORS || time * 3f % 1f >= .18f)) {
+                delay(90L)
+            }
         }
     }
     val colors = MaterialTheme.colorScheme
@@ -95,41 +177,10 @@ fun OrbitArtwork(modifier: Modifier = Modifier, scene: OrbitScene = OrbitScene.M
     val background = if (light) AstroColors.Background else colors.background
     val accent = if (light) AstroColors.Secondary else colors.secondary
     val starlight = if (light) AstroColors.TextPrimary else colors.onBackground
-    val stars = remember {
-        val random = Random(6355)
-        List(480) { Triple(random.nextFloat(), random.nextFloat(), random.nextFloat()) }
-    }
     Box(modifier) {
-        // Keep the 480 stars and atmospheric gradients out of the animation draw loop.
+        StaticSky(Modifier.matchParentSize(), scene == OrbitScene.MILKY_WAY, background, accent, starlight)
         Canvas(Modifier.matchParentSize().graphicsLayer()) {
-            drawRect(Brush.linearGradient(listOf(background, lerp(background, accent, 0.16f), background)))
-            // Keep atmospheric light behind crisp, pixel-scale star cores.
-            repeat(14) { index ->
-                val center = Offset(size.width * (0.26f + index * 0.045f), size.height * (1f - index * 0.072f))
-                drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.025f), Color.Transparent),
-                    center, size.width * if (scene == OrbitScene.MILKY_WAY) 0.38f else 0.27f),
-                    size.width * if (scene == OrbitScene.MILKY_WAY) 0.38f else 0.27f, center)
-            }
-            stars.forEachIndexed { index, (x, y, brightness) ->
-                val center = Offset(size.width * x, size.height * y)
-                val twinkle = 0.9f + 0.1f * kotlin.math.sin(index.toFloat())
-                if (index % 91 == 0) {
-                    drawCircle(Brush.radialGradient(listOf(starlight.copy(alpha = 0.35f), Color.Transparent),
-                        center, 2.5.dp.toPx()), 2.5.dp.toPx(), center)
-                }
-                drawCircle(starlight.copy(alpha = (0.38f + brightness * 0.62f) * twinkle),
-                    (0.35f + brightness * 0.55f).dp.toPx(), center)
-            }
-            if (scene == OrbitScene.MILKY_WAY) {
-                stars.take(240).forEach { (x, y, brightness) ->
-                    val bandY = 0.93f - x * 0.9f + (y - 0.5f) * 0.22f
-                    drawCircle(starlight.copy(alpha = 0.24f + brightness * 0.4f), 0.5.dp.toPx(),
-                        Offset(size.width * x, size.height * bandY))
-                }
-            }
-        }
-        Canvas(Modifier.matchParentSize().graphicsLayer()) {
-            val time = visiblePhase.value
+            val time = phase.floatValue
             for (index in stars.indices step 23) {
                 val (x, y, brightness) = stars[index]
                 val pulse = 0.22f + 0.18f * kotlin.math.sin(time * 8f * kotlin.math.PI.toFloat() + index)
@@ -225,6 +276,9 @@ internal fun Modifier.screenEntrance(destination: Any, tabDirection: Int = 0): M
     if (!enabled) return this
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -tabDirection else tabDirection
     return graphicsLayer {
+        // The entrance is drawn over the theme background. Avoid a full-screen
+        // intermediate texture just to fade and translate the incoming content.
+        compositingStrategy = CompositingStrategy.ModulateAlpha
         val remaining = 1f - progress.value
         val zoom = tabDirection == 0
         alpha = 1f - (if (zoom) 0.88f else 0.75f) * remaining

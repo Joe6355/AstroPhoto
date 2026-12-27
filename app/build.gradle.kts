@@ -84,6 +84,21 @@ android {
                 enable = true
             }
         }
+        // Keep the existing device QA's identity, demo ads and debug signature, but
+        // measure Compose with the same optimizer as the store build.
+        create("qa") {
+            initWith(getByName("debug"))
+            if (defaultConfig.applicationId != "com.joe6355.astrophoto.qa1226") {
+                applicationIdSuffix = ".qa1226"
+            }
+            manifestPlaceholders["astrophotoAppLabel"] = "AstroPhoto QA 1226"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            optimization {
+                enable = true
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

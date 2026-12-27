@@ -228,10 +228,8 @@ class SessionBrowserRepository(private val context: Context) {
                 builder.countFile(relativePath, displayName, imageId, dateMillis)
 
                 if (displayName == "session_info.txt") {
-                    val uri = ContentUris.withAppendedId(collection, cursor.getLong(idIndex))
-                    builder.infoContent = runCatching {
-                        resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    }.getOrNull().orEmpty()
+                    // Do not open a legacy sidecar while iterating the shared media cursor.
+                    builder.legacyInfoId = cursor.getLong(idIndex)
                 }
             }
         }
@@ -241,7 +239,12 @@ class SessionBrowserRepository(private val context: Context) {
         }
         return builders.values.map {
             job.ensureActive()
-            it.infoContent = infoStore.read(it.folderName, readLegacyIfMissing = false) ?: it.infoContent
+            it.infoContent = infoStore.read(it.folderName, readLegacyIfMissing = false)
+                ?: it.legacyInfoId?.let { id ->
+                    val uri = ContentUris.withAppendedId(collection, id)
+                    runCatching { resolver.openInputStream(uri)?.bufferedReader()?.use { reader -> reader.readText() } }
+                        .getOrNull()
+                }.orEmpty()
             if (it.createdAtMillis == 0L) {
                 it.createdAtMillis = it.infoContent.sessionInfoValue("createdAtMillis").toLongOrNull() ?: 0L
             }
@@ -299,6 +302,7 @@ class SessionBrowserRepository(private val context: Context) {
         var darksJpeg: Int = 0
         var totalSizeBytes: Long = 0L
         var infoContent: String = ""
+        var legacyInfoId: Long? = null
 
         private var coverImageId: Long? = null
         private var coverDate = Long.MAX_VALUE

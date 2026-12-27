@@ -1,22 +1,20 @@
 package com.joe6355.astrophoto
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -25,14 +23,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.luminance
@@ -67,31 +64,27 @@ fun AstroHomeScreen(
         val density = LocalDensity.current
         val compactLandscape = maxWidth >= 500.dp && maxHeight < 420.dp && density.fontScale <= 1.3f
         val wide = compactLandscape || (maxWidth >= 700.dp && maxHeight >= 420.dp)
-        var supportingHeight by remember { mutableIntStateOf(0) }
-        var heroHeaderHeight by remember { mutableIntStateOf(0) }
-        val heroContentTopPadding = maxOf(76.dp, with(density) { heroHeaderHeight.toDp() } + 10.dp)
-        val heroHeight = when {
-            wide -> (maxHeight - 40.dp).coerceIn(286.dp, 540.dp)
-            supportingHeight == 0 -> 286.dp
-            else -> (maxHeight - with(density) { supportingHeight.toDp() } - 48.dp).coerceAtLeast(286.dp)
-        }
+        val heroHeight = if (wide) (maxHeight - 40.dp).coerceIn(286.dp, 540.dp) else 286.dp
+        val contentHeight = maxHeight - 32.dp
         val hero: @Composable (Modifier) -> Unit = { slot ->
-                Box(slot.heightIn(min = heroHeight).clip(MaterialTheme.shapes.large)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)) {
-                    OrbitArtwork(Modifier.matchParentSize(), scene = scene, animated = true)
-                    FlowRow(Modifier.align(Alignment.TopStart).fillMaxWidth()
-                        .onSizeChanged { heroHeaderHeight = it.height }
-                        .padding(start = 22.dp, end = 8.dp, top = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("AstroPhoto", Modifier.align(Alignment.CenterVertically),
-                            style = MaterialTheme.typography.titleSmall, color = heroText)
-                        AstroTextButton(onClick = { sceneIndex = (sceneIndex + 1) % OrbitScene.entries.size },
-                            modifier = Modifier.align(Alignment.CenterVertically).testTag("home-scene-switch")) {
-                            Text("${scene.label} ›", color = heroAccent, style = MaterialTheme.typography.labelSmall)
+            Box(slot.heightIn(min = heroHeight).clip(MaterialTheme.shapes.large)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+                propagateMinConstraints = true) {
+                OrbitArtwork(Modifier.matchParentSize(), scene = scene, animated = true)
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.SpaceBetween) {
+                    Box(Modifier.heightIn(min = 66.dp)) {
+                        FlowRow(Modifier.fillMaxWidth().padding(start = 22.dp, end = 8.dp, top = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("AstroPhoto", Modifier.align(Alignment.CenterVertically),
+                                style = MaterialTheme.typography.titleSmall, color = heroText)
+                            AstroTextButton(onClick = { sceneIndex = (sceneIndex + 1) % OrbitScene.entries.size },
+                                modifier = Modifier.align(Alignment.CenterVertically).testTag("home-scene-switch")) {
+                                Text("${scene.label} ›", color = heroAccent, style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
-                    Column(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 22.dp, top = heroContentTopPadding, bottom = 22.dp),
+                    Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 22.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("ВАША СЛЕДУЮЩАЯ НОЧЬ", style = MaterialTheme.typography.labelMedium,
                             color = heroAccent, letterSpacing = 1.2.sp)
@@ -102,13 +95,10 @@ fun AstroHomeScreen(
                             color = heroSecondary)
                     }
                 }
+            }
         }
         val actions: @Composable (Modifier) -> Unit = { slot ->
-            Column(slot, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(
-                    Modifier.fillMaxWidth().onSizeChanged { supportingHeight = it.height },
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+            Column(slot, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column {
                     AstroPrimaryButton("Начать съёмку", onOpenCamera,
                         Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(AstroTestTags.HomePrimaryAction))
@@ -148,29 +138,40 @@ fun AstroHomeScreen(
                     }
                     }
                 }
-                }
-                nativeAdContent?.invoke()
             }
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().testTag(AstroTestTags.HomeScreen),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                val panel = Modifier.fillMaxWidth().testTag(AstroTestTags.HomeMainContent)
-                if (wide) {
-                    Row(panel, horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 16.dp else 24.dp),
-                        verticalAlignment = if (compactLandscape) Alignment.Top else Alignment.CenterVertically) {
-                        hero(Modifier.weight(if (compactLandscape) 1f else 1.15f))
-                        actions(Modifier.weight(if (compactLandscape) 1f else 0.85f))
-                    }
-                } else {
-                    Column(panel, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        hero(Modifier.fillMaxWidth())
+
+        // The home panel is a single scrollable item. Measure the actions first so
+        // the hero starts at its final height, even when the ad arrives later.
+        Column(Modifier.fillMaxSize().testTag(AstroTestTags.HomeScreen)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            val panel = Modifier.fillMaxWidth().testTag(AstroTestTags.HomeMainContent)
+            if (wide) {
+                Row(panel, horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 16.dp else 24.dp),
+                    verticalAlignment = if (compactLandscape) Alignment.Top else Alignment.CenterVertically) {
+                    hero(Modifier.weight(if (compactLandscape) 1f else 1.15f))
+                    Column(Modifier.weight(if (compactLandscape) 1f else 0.85f),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         actions(Modifier.fillMaxWidth())
+                        nativeAdContent?.invoke()
                     }
                 }
+            } else {
+                Layout(modifier = panel, content = {
+                    hero(Modifier.fillMaxWidth())
+                    actions(Modifier.fillMaxWidth())
+                }) { children, constraints ->
+                    val controls = children[1].measure(constraints)
+                    val gap = 16.dp.roundToPx()
+                    val available = (contentHeight.roundToPx() - controls.height - gap).coerceAtLeast(0)
+                    val sky = children[0].measure(constraints.copy(minHeight = available))
+                    layout(constraints.maxWidth, sky.height + gap + controls.height) {
+                        sky.placeRelative(0, 0)
+                        controls.placeRelative(0, sky.height + gap)
+                    }
+                }
+                nativeAdContent?.invoke()
             }
         }
     }
