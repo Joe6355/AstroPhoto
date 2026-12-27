@@ -10,6 +10,7 @@ import androidx.core.net.toUri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.LruCache
 import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,6 +70,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import com.joe6355.astrophoto.ui.AstroEmptyState
 import com.joe6355.astrophoto.ui.AstroLoadingState
@@ -157,6 +160,11 @@ class SessionFramesRepository(private val context: Context) {
 
     suspend fun loadCover(session: SessionSummary, maxSize: Int): Bitmap? = withContext(Dispatchers.IO) {
         val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            session.coverImageId?.let { id ->
+                val uri = ContentUris.withAppendedId(processedImagesCollection(), id)
+                loadContentThumbnail(uri, maxSize)?.let { return@withContext it }
+            }
+            // Media may have changed since the list was read. Keep the folder lookup as fallback.
             runCatching { loadMediaStoreFrames(session, coverOnly = true).firstOrNull() }.getOrNull()
         } else {
             loadFrames(session).firstOrNull { it.category == SessionFrameCategory.LIGHTS_JPEG }
@@ -170,17 +178,16 @@ class SessionFramesRepository(private val context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
                 frame.contentUri != null
             ) {
-                runCatching {
-                    context.contentResolver.loadThumbnail(
-                        frame.contentUri.toUri(),
-                        Size(maxSize, maxSize),
-                        null
-                    )
-                }.getOrNull()
+                loadContentThumbnail(frame.contentUri.toUri(), maxSize)
             } else {
                 frame.filePath?.let { decodeSampledBitmap(it, maxSize) }
             }
         }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun loadContentThumbnail(uri: Uri, maxSize: Int): Bitmap? = runCatching {
+        context.contentResolver.loadThumbnail(uri, Size(maxSize, maxSize), null)
+    }.getOrNull()
 
     private fun loadMediaStoreFrames(session: SessionSummary, coverOnly: Boolean = false): List<SessionFrame> {
         val resolver = context.contentResolver
@@ -406,15 +413,20 @@ class FrameMarksStore(private val context: Context) {
     }
 }
 
+// A fast fling must not queue a thumbnail decode for every card the user passes.
+private val coverSlots = Semaphore(2)
+
 /** The bounded preview loader is shared by home and session cards. */
 @Composable
-internal fun SessionCover(session: SessionSummary, modifier: Modifier = Modifier, maxSize: Int = 640) {
+internal fun SessionCover(session: SessionSummary, modifier: Modifier = Modifier, maxSize: Int = 640,
+                          cache: LruCache<SessionSummary, Bitmap>? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val repository = remember(context) { SessionFramesRepository(context.applicationContext) }
-    var thumbnail by remember(session.folderName, session.lightsJpeg, maxSize) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(session.folderName, session.lightsJpeg, maxSize) {
-        if (session.lightsJpeg > 0) {
-            thumbnail = repository.loadCover(session, maxSize)
+    var thumbnail by remember(session, maxSize, cache) { mutableStateOf(cache?.get(session)) }
+    LaunchedEffect(session, maxSize, cache) {
+        if (thumbnail == null && session.lightsJpeg > 0) {
+            thumbnail = coverSlots.withPermit { repository.loadCover(session, maxSize) }
+            thumbnail?.let { cache?.put(session, it) }
         }
     }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {

@@ -23,6 +23,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,8 @@ import io.github.cosinekitty.astronomy.Topocentric
 import io.github.cosinekitty.astronomy.Vector
 import io.github.cosinekitty.astronomy.horizon
 import io.github.cosinekitty.astronomy.rotationEqjEqd
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -84,6 +88,11 @@ internal fun PhotoMarker.positionAt(place: PlannerPlace, now: Instant): Topocent
     }
 }
 
+private data class VisibleSky(
+    val stars: List<Pair<SkyMapStar, Topocentric>> = emptyList(),
+    val targets: List<Pair<PlannerTarget, Topocentric>> = emptyList()
+)
+
 @Composable
 internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderCorrection?,
                           onBack: () -> Unit, onAim: ((PlannerTarget) -> Unit)? = null, focus: PhotoMarker? = null) {
@@ -114,11 +123,17 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderC
     val orientation = liveRotation ?: remember(azimuth, altitude) { finderOrientation(azimuth, altitude) }
     val magneticDeclination = if (live) declination else 0.0
     val showBelow = pin != null && pin.altitude < 0
-    val stars = remember(place, now, showBelow) {
-        skyMapStars(place, now).filter { (_, position) -> showBelow || position.altitude >= 0 }
+    val sky by key(place, showBelow) {
+        produceState(remember { VisibleSky() }, now) {
+            value = withContext(Dispatchers.Default) {
+                VisibleSky(
+                    skyMapStars(place, now).filter { (_, at) -> showBelow || at.altitude >= 0 },
+                    plannerPositions(place, now).filter { (_, at) -> at.altitude >= 0 }
+                )
+            }
+        }
     }
-    val targets = remember(place, now) { plannerPositions(place, now)
-        .filter { (_, position) -> position.altitude >= 0 } }
+    val (stars, targets) = sky
     val edges = remember {
         buildList {
             PlannerTarget.entries.forEach { target ->
@@ -175,11 +190,13 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderC
                     skyMapOffset(projectFinderTarget(az, alt, magneticDeclination, orientation, turns), pixelsPerDegree)
                         ?.let { centre + it }
 
-                val starPoints = stars.mapNotNull { (star, at) -> point(at.azimuth, at.altitude)?.let { star.id to (star to it) } }.toMap()
-                val targetPoints = targets.mapNotNull { (target, at) ->
-                    if (target == focus?.target) null else point(at.azimuth, at.altitude)?.let { target to it }
+                val starPoints = buildMap {
+                    for ((star, at) in stars) point(at.azimuth, at.altitude)?.let { put(star.id, star to it) }
                 }
-                    .filter { (_, position) -> position.x in 0f..width && position.y in 0f..height }
+                val targetPoints = targets.mapNotNull { (target, at) ->
+                    if (target == focus?.target) null else point(at.azimuth, at.altitude)
+                        ?.takeIf { it.x in 0f..width && it.y in 0f..height }?.let { target to it }
+                }
                 val segments = edges.mapNotNull { (target, from, to) ->
                     val start = starPoints[from]?.second
                     val end = starPoints[to]?.second
@@ -208,8 +225,11 @@ internal fun SkyMapScreen(place: PlannerPlace, now: Instant, correction: FinderC
                             (point?.first ?: figure?.target)?.let(currentAim)
                         }
                     }) {
-                    (0..360 step 10).map { point(it.toDouble(), 0.0) }.zipWithNext().forEach { (a, b) ->
-                        if (a != null && b != null) drawLine(ink.copy(alpha = .24f), a, b, 1.dp.toPx())
+                    var previous = point(0.0, 0.0)
+                    for (az in 10..360 step 10) {
+                        val next = point(az.toDouble(), 0.0)
+                        if (previous != null && next != null) drawLine(ink.copy(alpha = .24f), previous, next, 1.dp.toPx())
+                        previous = next
                     }
                     segments.forEach { (_, start, end) ->
                         drawLine(accent.copy(alpha = .5f), start, end, 1.dp.toPx())

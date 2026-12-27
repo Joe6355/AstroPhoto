@@ -67,7 +67,7 @@ private fun observingHint(place: PlannerPlace, peak: Instant, minimumAltitude: (
         .map { it to minimumAltitude(it) }.filter { it.second > 0.0 }.maxByOrNull { it.second }
         ?: return "В тёмные часы рядом с событием цель не видна над горизонтом или небо слишком светлое."
     val height = best.second.roundToInt()
-    return "Ориентир для наблюдения • ${eventClock.format(best.first.atZone(place.zone))} · высота ≈ $height°"
+    return "Ориентир · ${eventClock.format(best.first.atZone(place.zone))} · высота ≈ $height°"
 }
 
 private fun showerEvent(shower: Shower, peak: Instant, place: PlannerPlace): SkyEvent {

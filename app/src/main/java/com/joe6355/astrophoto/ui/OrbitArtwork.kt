@@ -34,6 +34,8 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -78,6 +80,16 @@ fun OrbitArtwork(modifier: Modifier = Modifier, scene: OrbitScene = OrbitScene.M
         rememberInfiniteTransition(label = "sky").animateFloat(0f, 1f,
             animationSpec = infiniteRepeatable(tween(40_000, easing = LinearEasing)), label = "starlight")
     } else remember { mutableFloatStateOf(0f) }
+    // Keep fast motion on the display clock. Between meteors only the slow pulse
+    // changes, so there is no need to invalidate a full-screen layer at every vsync.
+    val visiblePhase = remember(scene, phase) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val t = phase.value
+            val moving = scene == OrbitScene.ECLIPSE ||
+                (scene == OrbitScene.METEORS && t * 3f % 1f < .18f)
+            if (moving) t else (t * 400).toInt() / 400f
+        }
+    }
     val colors = MaterialTheme.colorScheme
     val light = colors.background.luminance() > 0.5f
     val background = if (light) AstroColors.Background else colors.background
@@ -116,8 +128,8 @@ fun OrbitArtwork(modifier: Modifier = Modifier, scene: OrbitScene = OrbitScene.M
                 }
             }
         }
-        Canvas(Modifier.matchParentSize()) {
-            val time = phase.value
+        Canvas(Modifier.matchParentSize().graphicsLayer()) {
+            val time = visiblePhase.value
             for (index in stars.indices step 23) {
                 val (x, y, brightness) = stars[index]
                 val pulse = 0.22f + 0.18f * kotlin.math.sin(time * 8f * kotlin.math.PI.toFloat() + index)

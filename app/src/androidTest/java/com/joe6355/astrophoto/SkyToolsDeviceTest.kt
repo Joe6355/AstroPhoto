@@ -4,7 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.espresso.Espresso.pressBack
@@ -67,6 +73,7 @@ class SkyToolsDeviceTest {
         compose.onNodeWithText("Отмена").performClick()
         assertEquals(city, store.manualOverride())
         compose.onNodeWithTag("atlas-use").performClick()
+        compose.waitUntil(25_000) { compose.onAllNodes(hasText("Выбрать") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Выбрать").performClick()
         compose.onNodeWithText("Своя точка", substring = true).assertExists()
         val point = checkNotNull(store.manualOverride())
@@ -90,6 +97,126 @@ class SkyToolsDeviceTest {
         compose.onNodeWithText("Квадрантиды").assertExists()
         compose.onNodeWithTag("calendar-previous").performScrollTo().performClick()
         compose.waitUntil(35_000) { compose.onAllNodesWithText("Геминиды").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun swipingAcrossNewYearResetsTheSelectedDayButKeepsTheFilter() {
+        compose.setContent { AstroPhotoTheme { SkyCalendarScreen(city, LocalDate.of(2026, 12, 27)) {} } }
+        compose.waitUntil(35_000) { compose.onAllNodesWithText("Геминиды").fetchSemanticsNodes().isNotEmpty() }
+        saveSkyScreen("december")
+        compose.onNodeWithTag("event-filter-SHOWER").performClick()
+        compose.onNodeWithTag("calendar-day-14").performClick().assertIsSelected()
+        compose.onNodeWithTag("calendar-grid").performTouchInput { swipeLeft() }
+        compose.onNodeWithTag("calendar-month").assertTextEquals("Январь 2027")
+        compose.onNodeWithTag("event-filter-SHOWER").assertIsSelected()
+        compose.onNodeWithTag("calendar-day-14").assertIsNotSelected()
+        compose.waitUntil(35_000) { compose.onAllNodesWithText("Квадрантиды").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Квадрантиды").performClick().assert(hasStateDescription("Развёрнуто"))
+        compose.onNodeWithTag("calendar-grid").performTouchInput { swipeRight() }
+        compose.onNodeWithTag("calendar-month").assertTextEquals("Декабрь 2026")
+        compose.onNodeWithTag("calendar-day-14").assertIsNotSelected()
+        compose.onNodeWithTag("calendar-grid").performTouchInput { swipeRight() }
+        compose.onNodeWithTag("calendar-month").assertTextEquals("Ноябрь 2026")
+        compose.onNodeWithText("Сегодня").performClick()
+        compose.onNodeWithTag("calendar-month").assertTextEquals("Декабрь 2026")
+    }
+
+    @Test fun draggingAndPinchingMoveTheMapWithoutMovingThePageOrSavingThePoint() {
+        val place = city.copy(name = "Уфа", latitude = 54.74, longitude = 55.97)
+        var saved: PlannerPlace? = null
+        compose.setContent { AstroPhotoTheme { LightAtlasScreen(place, {}, { saved = it }) } }
+        compose.waitUntil(25_000) { compose.onAllNodesWithText("Сильная засветка").fetchSemanticsNodes().isNotEmpty() }
+        val map = compose.onNodeWithTag("light-map")
+        val original = map.fetchSemanticsNode()
+        val centre = hasContentDescription("54.740°, 55.970°", substring = true)
+        // Slow approach through touch slop, then one coalesced move on the way back.
+        // Opposite drags must cancel even when the event spacing differs.
+        map.performTouchInput {
+            down(center)
+            for (px in 1..6) moveTo(center + Offset(px.toFloat(), 0f))
+            moveTo(center + Offset(width * .25f, 0f))
+            up()
+        }
+        map.assert(!centre).performTouchInput {
+            down(center + Offset(width * .25f, 0f))
+            moveTo(center)
+            up()
+        }
+        map.assert(centre)
+        compose.onNodeWithTag("atlas-use").assertIsNotEnabled()
+        map.performTouchInput { click(center - Offset(width * .15f, 0f)) }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("light-map") and !centre).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("К исходной точке").performClick()
+        map.assert(centre).performTouchInput { swipeUp(startY = height * .78f, endY = height * .28f) }
+        map.assert(!centre)
+        assertEquals(original.boundsInRoot, map.fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithContentDescription("К исходной точке").performClick()
+        map.assert(centre).performTouchInput {
+            down(0, center - Offset(width * .08f, 0f))
+            down(1, center + Offset(width * .08f, 0f))
+            for (step in 1..10) {
+                val radius = Offset(width * (.08f + .02f * step), 0f)
+                updatePointerTo(0, center - radius)
+                updatePointerTo(1, center + radius)
+                move()
+            }
+            up(1)
+            up(0)
+        }
+        map.assert(!hasContentDescription("160 км", substring = true))
+        compose.onNodeWithContentDescription("К исходной точке").performClick()
+        map.assert(centre).assert(hasContentDescription("160 км", substring = true))
+        map.performTouchInput { doubleClick(center + Offset(width * .2f, 0f)) }
+        map.assert(!centre).assert(hasContentDescription("80 км", substring = true))
+        compose.onNodeWithContentDescription("К исходной точке").performClick()
+        map.assert(centre)
+        compose.onNodeWithTag("atlas-use").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Дороги и реки").assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithContentDescription("Дороги и реки").performClick().assertIsOn()
+        compose.onNodeWithContentDescription("О карте и данных").performClick()
+        compose.onNodeWithText("CC BY 4.0", substring = true).assertExists()
+        compose.onNodeWithText("Понятно").performClick()
+        compose.runOnIdle { assertNull(saved) }
+    }
+
+    @Test fun narrowPlannerCanReachAllToolsWithLargeTextAndRedNightMode() {
+        val prefs = InstrumentationRegistry.getInstrumentation().context.getSharedPreferences(
+            "sky_tools_narrow_picker", Context.MODE_PRIVATE)
+        val store = PlannerPlaceStore(prefs)
+        store.select(city, false)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
+                AstroPhotoTheme(redNight = true, transitionsEnabled = false) {
+                    Box(Modifier.width(320.dp)) { NightPlannerScreen(store, false, {}, {}, {}) }
+                }
+            }
+        }
+        compose.onNodeWithTag("open-sky-map").assertIsDisplayed()
+        compose.onNodeWithTag("open-sky-calendar").assertIsDisplayed()
+        compose.onNodeWithTag("open-light-atlas").assertIsDisplayed()
+        compose.waitUntil(25_000) {
+            compose.onAllNodesWithText("Над горизонтом · ", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        saveSkyScreen("planner-narrow")
+        compose.onNodeWithTag("open-sky-calendar").performClick()
+        compose.onNodeWithTag("calendar-day-21").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("calendar-day-21").assertIsSelected()
+        compose.onNodeWithTag("event-filter-CONJUNCTION").performScrollTo().performClick().assertIsSelected()
+        val firstFilter = compose.onNodeWithTag("event-filter-ALL").fetchSemanticsNode().boundsInRoot
+        val meteorFilter = compose.onNodeWithTag("event-filter-SHOWER").fetchSemanticsNode().boundsInRoot
+        assertEquals(firstFilter.top, meteorFilter.top, 1f)
+        saveSkyScreen("calendar-narrow")
+        pressBack()
+        compose.onNodeWithTag("open-light-atlas").performClick()
+        compose.waitUntil(35_000) {
+            compose.onAllNodes(hasTestTag("atlas-darker") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("atlas-use").performScrollTo().assertIsDisplayed()
+        saveSkyScreen("atlas-narrow")
+        pressBack()
+        compose.onNodeWithTag("planner-place").assertTextContains(city.name)
     }
 
     @Test fun pathOverlayUsesTheActualTargetAndJpegFieldOfView() {

@@ -14,6 +14,10 @@ averages, 2012 to 2019. Remote Sensing 13(5), 922.
 https://doi.org/10.3390/rs13050922
 
 Land and lakes from Natural Earth v5.1.2, 1:50m, public domain.
+Roads and rivers from Natural Earth v5.1.2, 1:10m, public domain.
+AstroPhoto simplifies their geometry for offline visual orientation only.
+https://www.naturalearthdata.com/downloads/10m-cultural-vectors/roads/
+https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-rivers-lake-centerlines/
 https://www.naturalearthdata.com/about/terms-of-use/
 https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson
 

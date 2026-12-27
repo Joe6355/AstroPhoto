@@ -1,6 +1,8 @@
 package com.joe6355.astrophoto
 
 import android.Manifest
+import android.content.ContentUris
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.ui.geometry.Rect
@@ -23,6 +25,7 @@ import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -59,6 +62,24 @@ class ExistingSessionsNavigationDeviceTest {
                 waitForList("sessions-list")
                 assertSamePosition(session.sessionName, before)
             }
+        }
+    }
+
+    @Test
+    fun listIdentifiesTheFirstLightAndBothCoverLoadingPathsWork() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        val session = existingSessions().firstOrNull { it.folderName.startsWith("Session_20260812_235602") }
+        assumeTrue("Requires the existing 60-frame session", session != null)
+        val fixture = checkNotNull(session)
+        val frames = SessionFramesRepository(InstrumentationRegistry.getInstrumentation().targetContext)
+        runBlocking {
+            val lights = frames.loadFrames(fixture).filter { it.category == SessionFrameCategory.LIGHTS_JPEG }
+            val first = lights.minOf { it.createdAtMillis }
+            val expected = lights.filter { it.createdAtMillis == first }
+                .minOf { ContentUris.parseId(Uri.parse(checkNotNull(it.contentUri))) }
+            assertEquals(expected, fixture.coverImageId)
+            assertNotNull(frames.loadCover(fixture, 192))
+            assertNotNull(frames.loadCover(fixture.copy(coverImageId = null), 192))
         }
     }
 

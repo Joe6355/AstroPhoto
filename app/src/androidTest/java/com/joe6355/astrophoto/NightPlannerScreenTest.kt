@@ -27,19 +27,22 @@ class NightPlannerScreenTest {
     private fun openWith(place: PlannerPlace, granted: Boolean = false, permission: () -> Unit = {}, capture: (SkyGuide) -> Unit = {}) {
         store.select(place, false)
         compose.setContent { AstroPhotoTheme { NightPlannerScreen(store, granted, permission, {}, capture) } }
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText("Над горизонтом · ", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test fun offlineCityAndPhoneClockNeedNoSeriesOrTimeInputs() {
         openWith(plannerCities.first())
-        compose.onNodeWithText("Сменить место", substring = true).performClick()
+        compose.onNodeWithTag("planner-place").performClick()
         compose.onNodeWithText("Найти город").performTextReplacement("Sydney")
         compose.waitUntil(25_000) { compose.onAllNodesWithText("Сидней").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Сидней").performClick()
-        compose.onNodeWithText("Сидней  ·  Сменить место").assertExists()
+        compose.onNodeWithTag("planner-place").assertTextContains("Сидней")
         assertEquals("Australia/Sydney", store.manualOverride()?.zone?.id)
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         val now = LocalTime.now()
-        val clockNode = compose.onNodeWithTag("planner-clock")
+        val clockNode = compose.onNodeWithTag("planner-clock", useUnmergedTree = true)
         clockNode.assert(hasText(now.format(clock), substring = true) or hasText(now.minusMinutes(1).format(clock), substring = true))
         compose.onNodeWithText("Параметры серии").assertDoesNotExist()
         compose.onNodeWithText("Начало серии").assertDoesNotExist()
@@ -50,7 +53,7 @@ class NightPlannerScreenTest {
 
     @Test fun manualCoordinatesUseDeviceZoneAndRemainSelected() {
         openWith(plannerCities.first())
-        compose.onNodeWithText("Сменить место", substring = true).performClick()
+        compose.onNodeWithTag("planner-place").performClick()
         compose.onNodeWithText("Указать координаты вручную").performScrollTo().performClick()
         compose.onNodeWithText("Широта от −90 до 90").performTextReplacement("-33,87")
         compose.onNodeWithText("Долгота от −180 до 180").performTextReplacement("151.21")
@@ -86,7 +89,9 @@ class NightPlannerScreenTest {
         compose.onNodeWithText("Цель сейчас под горизонтом").assertExists()
         compose.onNodeWithTag("finder-preview").assertDoesNotExist()
         compose.onNodeWithText("Выбрать другой объект").performClick()
-        compose.onNodeWithText("Скрыть цели под горизонтом").assertExists()
+        compose.onNodeWithText("Под горизонтом · ", substring = true).assertIsSelected()
+        compose.onNodeWithText("Над горизонтом · ", substring = true).performClick().assertIsSelected()
+        compose.onNodeWithTag("planner-target-PLEIADES").assertDoesNotExist()
     }
 
     @Test fun forecastOffersTheExpandedCatalogueAndShowsTheMoonsOwnWindows() {
@@ -108,6 +113,7 @@ class NightPlannerScreenTest {
         compose.onNodeWithTag("live-sky-map").assertIsDisplayed()
         // Leaving live tracking keeps the current sensor heading, which varies by device.
         compose.onNodeWithText("На север").performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("map-target-POLARIS").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("map-target-POLARIS").assertIsDisplayed().performClick()
         compose.onNodeWithTag("finder-feed").assertTextContains("без доступа", substring = true)
         compose.onNode(hasText("Полярная звезда") and !hasClickAction()).assertIsDisplayed()

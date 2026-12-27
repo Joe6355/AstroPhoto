@@ -11,7 +11,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.graphics.Bitmap
 import android.util.Log
+import android.util.LruCache
 import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,6 +56,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -99,6 +102,8 @@ import com.joe6355.astrophoto.ui.theme.statusColor
 import com.joe6355.astrophoto.ui.theme.statusSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -115,12 +120,13 @@ data class SessionSummary(
     val lightsJpeg: Int,
     val darksJpeg: Int,
     val totalSizeBytes: Long,
-    val infoContent: String
+    val infoContent: String,
+    internal val coverImageId: Long? = null
 ) {
     val lightFrames: Int get() = lightsJpeg
     val darkFrames: Int get() = darksJpeg
-    internal val skyTargetId: String? get() = infoContent.sessionInfoValue("skyTarget").takeIf { it.isNotEmpty() }
-    internal val skyTarget: PlannerTarget? get() = skyTargetId?.let { id -> PlannerTarget.entries.find { it.name == id } }
+    internal val skyTargetId: String? = infoContent.sessionInfoValue("skyTarget").takeIf { it.isNotEmpty() }
+    internal val skyTarget: PlannerTarget? = skyTargetId?.let { id -> PlannerTarget.entries.find { it.name == id } }
 
     fun toShootingSession(): ShootingSession = ShootingSession(
         sessionName = sessionName,
@@ -159,7 +165,9 @@ class SessionBrowserRepository(private val context: Context) {
         }
     }
 
-    private fun loadFromMediaStore(): List<SessionSummary> {
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private suspend fun loadFromMediaStore(): List<SessionSummary> {
+        val job = currentCoroutineContext()
         val collection = MediaStore.Files.getContentUri("external")
         val basePath = "${Environment.DIRECTORY_PICTURES}/AstroPhoto/"
         val builders = linkedMapOf<String, MutableSessionSummary>()
@@ -171,6 +179,8 @@ class SessionBrowserRepository(private val context: Context) {
                 MediaStore.Files.FileColumns.DISPLAY_NAME,
                 MediaStore.Files.FileColumns.RELATIVE_PATH,
                 MediaStore.Files.FileColumns.SIZE,
+                MediaStore.Files.FileColumns.MEDIA_TYPE,
+                MediaStore.MediaColumns.VOLUME_NAME,
                 MediaStore.Files.FileColumns.DATE_ADDED
             ),
             "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ?",
@@ -185,11 +195,14 @@ class SessionBrowserRepository(private val context: Context) {
                 MediaStore.Files.FileColumns.RELATIVE_PATH
             )
             val sizeIndex = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+            val typeIndex = cursor.getColumnIndex(MediaStore.Files.FileColumns.MEDIA_TYPE)
+            val volumeIndex = cursor.getColumnIndex(MediaStore.MediaColumns.VOLUME_NAME)
             val dateIndex = cursor.getColumnIndexOrThrow(
                 MediaStore.Files.FileColumns.DATE_ADDED
             )
 
             while (cursor.moveToNext()) {
+                job.ensureActive()
                 val relativePath = cursor.getString(pathIndex) ?: continue
                 val remainder = relativePath.removePrefix(basePath)
                 val folderName = remainder.substringBefore('/').takeIf { it.isNotBlank() }
@@ -206,7 +219,13 @@ class SessionBrowserRepository(private val context: Context) {
                 ) {
                     builder.createdAtMillis = dateMillis
                 }
-                builder.countFile(relativePath, displayName)
+                // Only reuse IDs from the same volume as processedImagesCollection().
+                // The list query already visits these photos, including the cover.
+                val imageId = if (typeIndex >= 0 && volumeIndex >= 0 &&
+                    cursor.getInt(typeIndex) == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE &&
+                    cursor.getString(volumeIndex) == MediaStore.VOLUME_EXTERNAL_PRIMARY
+                ) cursor.getLong(idIndex) else null
+                builder.countFile(relativePath, displayName, imageId, dateMillis)
 
                 if (displayName == "session_info.txt") {
                     val uri = ContentUris.withAppendedId(collection, cursor.getLong(idIndex))
@@ -221,6 +240,7 @@ class SessionBrowserRepository(private val context: Context) {
             builders.getOrPut(folder) { MutableSessionSummary(folder, "$basePath$folder/") }
         }
         return builders.values.map {
+            job.ensureActive()
             it.infoContent = infoStore.read(it.folderName, readLegacyIfMissing = false) ?: it.infoContent
             if (it.createdAtMillis == 0L) {
                 it.createdAtMillis = it.infoContent.sessionInfoValue("createdAtMillis").toLongOrNull() ?: 0L
@@ -231,7 +251,8 @@ class SessionBrowserRepository(private val context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    private fun loadFromFiles(): List<SessionSummary> {
+    private suspend fun loadFromFiles(): List<SessionSummary> {
+        val job = currentCoroutineContext()
         val pictures = Environment.getExternalStoragePublicDirectory(
             Environment.DIRECTORY_PICTURES
         )
@@ -240,6 +261,7 @@ class SessionBrowserRepository(private val context: Context) {
         val folders = root.listFiles().orEmpty().filter { it.isDirectory }.map { it.name } + infoStore.folders()
         return folders.distinct().map { File(root, it) }
             .map { directory ->
+                job.ensureActive()
                 val builder = MutableSessionSummary(
                     folderName = directory.name,
                     relativePath = "Pictures/AstroPhoto/${directory.name}/"
@@ -248,6 +270,7 @@ class SessionBrowserRepository(private val context: Context) {
                 directory.walkTopDown()
                     .filter { it.isFile }
                     .forEach { file ->
+                        job.ensureActive()
                         builder.totalSizeBytes += file.length()
                         builder.countFile(
                             file.parentFile?.relativeTo(directory)?.path.orEmpty(),
@@ -277,12 +300,22 @@ class SessionBrowserRepository(private val context: Context) {
         var totalSizeBytes: Long = 0L
         var infoContent: String = ""
 
-        fun countFile(path: String, name: String) {
+        private var coverImageId: Long? = null
+        private var coverDate = Long.MAX_VALUE
+
+        fun countFile(path: String, name: String, imageId: Long? = null, dateMillis: Long = 0L) {
             if (name == "session_info.txt") return
             val normalized = path.replace('\\', '/')
             when {
                 normalized.contains("/Lights/JPEG/") ||
-                    normalized.endsWith("/Lights/JPEG") -> lightsJpeg++
+                    normalized.endsWith("/Lights/JPEG") -> {
+                    lightsJpeg++
+                    if (imageId != null && name.isJpegFileName() &&
+                        (dateMillis < coverDate || dateMillis == coverDate && imageId < (coverImageId ?: Long.MAX_VALUE))) {
+                        coverDate = dateMillis
+                        coverImageId = imageId
+                    }
+                }
                 normalized.contains("/Darks/JPEG/") ||
                     normalized.endsWith("/Darks/JPEG") -> darksJpeg++
             }
@@ -303,7 +336,8 @@ class SessionBrowserRepository(private val context: Context) {
                 lightsJpeg = lightsJpeg,
                 darksJpeg = darksJpeg,
                 totalSizeBytes = totalSizeBytes,
-                infoContent = infoContent.ifBlank { "Нет информации" }
+                infoContent = infoContent.ifBlank { "Нет информации" },
+                coverImageId = coverImageId
             )
         }
     }
@@ -473,11 +507,21 @@ fun SessionsScreen(
                 .fillMaxSize()
                 .padding(horizontal = AstroSpacing.Lg)
         ) {
-        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(AstroSpacing.Sm)) {
-            AstroSecondaryButton("По объекту", { showPhotoFigures = true }, Modifier.weight(1f).fillMaxHeight())
-            AstroSecondaryButton("Открыть JPEG", { selectPhoto.launch(arrayOf("image/jpeg")) },
-                Modifier.weight(1f).fillMaxHeight())
+        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .64f), MaterialTheme.shapes.medium),
+            verticalAlignment = Alignment.CenterVertically) {
+            AstroTextButton({ showPhotoFigures = true }, Modifier.weight(1f).fillMaxHeight().testTag("sessions-by-object")) {
+                Icon(painterResource(R.drawable.ic_album_scan), null, Modifier.size(20.dp))
+                Spacer(Modifier.width(7.dp))
+                Text("По объекту")
+            }
+            VerticalDivider(Modifier.height(22.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            AstroTextButton({ selectPhoto.launch(arrayOf("image/jpeg")) },
+                Modifier.weight(1.1f).fillMaxHeight().testTag("sessions-open-jpeg")) {
+                Icon(painterResource(R.drawable.ic_album_images), null, Modifier.size(20.dp))
+                Spacer(Modifier.width(7.dp))
+                Text("Открыть JPEG")
+            }
         }
         statusMessage?.let {
             Text(
@@ -491,9 +535,13 @@ fun SessionsScreen(
             )
         }
         if (mediaReadGranted && !loading && (journalTargets.isNotEmpty() || selectedTarget != null)) {
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                AstroSecondaryButton(selectedTarget?.let { "${it.label} ▾" } ?: "Журнал объектов ▾", { showTargets = true },
-                    Modifier.fillMaxWidth().testTag("session-target-filter"))
+            Box(Modifier.fillMaxWidth()) {
+                AstroTextButton({ showTargets = true }, Modifier.testTag("session-target-filter")) {
+                    Icon(painterResource(R.drawable.ic_album_sliders), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(selectedTarget?.label ?: "Журнал объектов", Modifier.weight(1f, fill = false))
+                    AstroChevron(Modifier.padding(start = 4.dp), angle = if (showTargets) -90f else 90f)
+                }
                 DropdownMenu(expanded = showTargets, onDismissRequest = { showTargets = false }) {
                     (listOf(null) + journalTargets).forEach { target ->
                         DropdownMenuItem(text = { Text(target?.label ?: "Все съёмки") }, onClick = {
@@ -546,6 +594,12 @@ fun SessionsScreen(
             }
 
             else -> {
+                // Only retain list thumbnails for this screen and the current media snapshot.
+                val covers = remember(sessions, refreshKey) {
+                    object : LruCache<SessionSummary, Bitmap>(4 * 1024 * 1024) {
+                        override fun sizeOf(key: SessionSummary, value: Bitmap) = value.allocationByteCount
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().testTag("sessions-list"),
@@ -561,6 +615,7 @@ fun SessionsScreen(
                             if (banner != null && cardHeight > 0.dp) banner(cardHeight)
                             SessionSummaryCard(
                                 session = session,
+                                coverCache = covers,
                                 active = session.folderName == activeFolder,
                                 onClick = { onOpenDetails(session) },
                                 onManage = { action -> onManageSession(session, action) },
@@ -621,6 +676,7 @@ internal fun SessionSummaryCard(
     active: Boolean,
     onClick: () -> Unit,
     onManage: ((SessionManagementAction) -> Unit)? = null,
+    coverCache: LruCache<SessionSummary, Bitmap>? = null,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember(session.folderName) { mutableStateOf(false) }
@@ -648,7 +704,7 @@ internal fun SessionSummaryCard(
         )
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            SessionCover(session, Modifier.size(56.dp, 64.dp).clip(MaterialTheme.shapes.small), maxSize = 192)
+            SessionCover(session, Modifier.size(56.dp, 64.dp).clip(MaterialTheme.shapes.small), maxSize = 192, cache = coverCache)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (active) {
                     Text("Активная", color = MaterialTheme.colorScheme.primary,
@@ -658,7 +714,7 @@ internal fun SessionSummaryCard(
                     Text(it.label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                 }
             Text(
-                text = formatSessionDate(session.createdAtMillis),
+                text = remember(session.createdAtMillis) { formatSessionDate(session.createdAtMillis) },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -667,7 +723,7 @@ internal fun SessionSummaryCard(
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
-                text = "Размер: ${formatFileSize(session.totalSizeBytes)}",
+                text = remember(session.totalSizeBytes) { "Размер: ${formatFileSize(session.totalSizeBytes)}" },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

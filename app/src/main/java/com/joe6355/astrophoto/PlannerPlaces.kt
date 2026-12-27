@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import java.io.InputStream
+import java.lang.ref.SoftReference
 import java.time.DateTimeException
 import java.time.ZoneId
 import java.util.Locale
@@ -62,25 +63,55 @@ internal class PlannerCity(val place: PlannerPlace, latinName: String, val area:
     fun startsWith(key: String) = nameKey.startsWith(key) || latinKey.startsWith(key)
 }
 
-internal fun Context.plannerCitiesFromAssets() = readPlannerCities(assets.open("planner-cities.gzip"))
+// The picker and the atlas share the same immutable catalogue. Keep no Activity or selected
+// location here and let Android reclaim the index when a capture needs the memory.
+private var cachedCities: SoftReference<List<PlannerCity>>? = null
+
+@Synchronized
+internal fun Context.plannerCitiesFromAssets(): List<PlannerCity> =
+    cachedCities?.get() ?: readPlannerCities(assets.open("planner-cities.gzip")).also {
+        cachedCities = SoftReference(it)
+    }
 
 internal fun readPlannerCities(input: InputStream): List<PlannerCity> {
-    val zones = mutableMapOf<String, ZoneId?>()
-    val countries = mutableMapOf<String, String>()
+    val zones = HashMap<String, ZoneId?>()
+    val countries = HashMap<String, String>()
+    val areas = HashMap<String, String>()
     val russian = Locale.forLanguageTag("ru")
-    return GZIPInputStream(input).bufferedReader().useLines { rows ->
-        rows.mapNotNull { line ->
-            val fields = line.split('\t')
-            val zone = zones.getOrPut(fields[4]) {
-                try { ZoneId.of(fields[4]) } catch (_: DateTimeException) { null }
-            } ?: return@mapNotNull null
-            val country = countries.getOrPut(fields[2]) {
-                Locale.Builder().setRegion(fields[2]).build().getDisplayCountry(russian)
+    val cities = ArrayList<PlannerCity>(38_000)
+    // The map and picker open the same population-ordered TSV. Avoid allocating
+    // lists, sets and a duplicate full area name for every city on cold start.
+    GZIPInputStream(input, 32 * 1024).bufferedReader().use { rows ->
+        while (true) {
+            val line = rows.readLine() ?: break
+            val nameEnd = line.indexOf('\t')
+            val latinEnd = line.indexOf('\t', nameEnd + 1)
+            val countryEnd = line.indexOf('\t', latinEnd + 1)
+            val regionEnd = line.indexOf('\t', countryEnd + 1)
+            val zoneEnd = line.indexOf('\t', regionEnd + 1)
+            val latitudeEnd = line.indexOf('\t', zoneEnd + 1)
+            val zoneId = line.substring(regionEnd + 1, zoneEnd)
+            val zone = zones.getOrPut(zoneId) {
+                try { ZoneId.of(zoneId) } catch (_: DateTimeException) { null }
+            } ?: continue
+            val area = areas.getOrPut(line.substring(latinEnd + 1, regionEnd)) {
+                val code = line.substring(latinEnd + 1, countryEnd)
+                val country = countries.getOrPut(code) {
+                    Locale.Builder().setRegion(code).build().getDisplayCountry(russian)
+                }
+                val region = line.substring(countryEnd + 1, regionEnd)
+                when {
+                    region.isBlank() -> country
+                    country.isBlank() || country == region -> region
+                    else -> "$region, $country"
+                }
             }
-            val area = listOf(fields[3], country).filter(String::isNotBlank).distinct().joinToString(", ")
-            PlannerCity(PlannerPlace(fields[0], fields[5].toDouble(), fields[6].toDouble(), zone), fields[1], area)
-        }.toList()
+            val place = PlannerPlace(line.substring(0, nameEnd),
+                line.substring(zoneEnd + 1, latitudeEnd).toDouble(), line.substring(latitudeEnd + 1).toDouble(), zone)
+            cities.add(PlannerCity(place, line.substring(nameEnd + 1, latinEnd), area))
+        }
     }
+    return cities
 }
 
 internal fun searchPlannerCities(cities: List<PlannerCity>, query: String, limit: Int = 12): List<PlannerCity> {

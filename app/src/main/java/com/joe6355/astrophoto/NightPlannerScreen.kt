@@ -1,24 +1,41 @@
 package com.joe6355.astrophoto
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.joe6355.astrophoto.ui.*
+import com.joe6355.astrophoto.ui.theme.warning
+import io.github.cosinekitty.astronomy.Topocentric
+import kotlin.math.roundToInt
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -33,13 +50,14 @@ private val dayLabel = DateTimeFormatter.ofPattern("EEE, d MMM", plannerLocale)
 private val clockLabel = DateTimeFormatter.ofPattern("HH:mm", plannerLocale)
 
 @Composable
-internal fun plannerNow(): Instant {
+internal fun plannerNow(periodMillis: Long = 2_000L): Instant {
     val lifecycle = LocalContext.current.findComponentActivity()?.lifecycle
-    val now by produceState(Instant.now(), lifecycle) {
+    val now by produceState(remember { Instant.now() }, lifecycle, periodMillis) {
         lifecycle?.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                value = Instant.now()
-                delay(2_000)
+                val instant = Instant.now()
+                if (value.toEpochMilli() / periodMillis != instant.toEpochMilli() / periodMillis) value = instant
+                delay(periodMillis - instant.toEpochMilli().mod(periodMillis))
             }
         }
     }
@@ -71,10 +89,9 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
         }
         return
     }
-    val now = plannerNow()
     var calibration by remember(place) { mutableStateOf<FinderCorrection?>(null) }
     val mapState = rememberSaveableStateHolder()
-    val plannerScroll = rememberScrollState()
+    val plannerScroll = rememberLazyListState()
     if (showingLights) {
         LightAtlasScreen(place, onBack = { showingLights = false }, onSelect = {
             choose(it, false)
@@ -83,7 +100,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
         return
     }
     if (showingCalendar) {
-        SkyCalendarScreen(place, now.atZone(place.zone).toLocalDate()) { showingCalendar = false }
+        SkyCalendarScreen(place, plannerNow(60_000L).atZone(place.zone).toLocalDate()) { showingCalendar = false }
         return
     }
     val aimAt = { selected: PlannerTarget ->
@@ -92,58 +109,87 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     }
     if (showingMap && !finding) {
         mapState.SaveableStateProvider("sky-map") {
-            SkyMapScreen(place, now, calibration, onBack = { showingMap = false }, onAim = aimAt)
+            SkyMapScreen(place, plannerNow(), calibration, onBack = { showingMap = false }, onAim = aimAt)
         }
         BackHandler { showingMap = false }
         return
     }
+    val now = plannerNow(60_000L)
     val localClock = now.atZone(ZoneId.systemDefault())
-    val (above, below) = remember(place, now) {
-        plannerPositions(place, now).partition { (_, position) -> position.altitude >= 0 }
+    val largeText = LocalDensity.current.fontScale >= 1.3f
+    val sky by key(place) {
+        produceState<Pair<List<TargetEntry>, List<TargetEntry>>?>(null, now) {
+            value = withContext(Dispatchers.Default) {
+                plannerPositions(place, now).partition { (_, position) -> position.altitude >= 0 }
+            }
+        }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        AstroTopBar("План съёмки", onBack = onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(plannerScroll).padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column {
-                Text("Сейчас на небе", style = MaterialTheme.typography.headlineSmall)
-                Text("${localClock.format(dayLabel)} · ${localClock.format(clockLabel)}", Modifier.testTag("planner-clock"),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            AstroSecondaryButton("${place.name}  ·  Сменить место", { choosingPlace = true }, Modifier.fillMaxWidth())
-            AstroSecondaryButton("Карта неба", { showingMap = true }, Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AstroSecondaryButton("Календарь событий", { showingCalendar = true },
-                    Modifier.weight(1f).fillMaxHeight().testTag("open-sky-calendar"))
-                AstroSecondaryButton("Карта засветки", { showingLights = true },
-                    Modifier.weight(1f).fillMaxHeight().testTag("open-light-atlas"))
-            }
-            AstroTextButton(if (forecast) "Скрыть прогноз" else "Прогноз на 7 ночей", { forecast = !forecast })
-            if (forecast) NightForecast(place, target, now) { target = it }
-            if (above.isNotEmpty()) {
-                AstroCard(Modifier.fillMaxWidth()) {
-                    Text("Над горизонтом", style = MaterialTheme.typography.titleMedium)
-                    above.forEachIndexed { index, (obj, position) ->
-                        if (index > 0) HorizontalDivider()
-                        PlannerTargetRow(obj, skyDirectionWords(position.azimuth, position.altitude), aimAt)
+    AstroScaffold("План съёмки", onBack = onBack) {
+        LazyColumn(Modifier.fillMaxSize().testTag("planner-list"), state = plannerScroll,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            item("planner-tools") {
+                val colors = MaterialTheme.colorScheme
+                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                    .clickable(role = Role.Button, onClickLabel = "Сменить место") { choosingPlace = true }
+                    .testTag("planner-place").padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SkyGlyph(SkySymbol.LOCATION, colors.primary, Modifier.size(26.dp))
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(place.name, style = MaterialTheme.typography.titleMedium)
+                        Text("${localClock.format(dayLabel)} · ${localClock.format(clockLabel)}", Modifier.testTag("planner-clock"),
+                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
+                    if (!largeText) Text("Сменить", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                    AstroChevron(Modifier.padding(start = 2.dp))
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    val stacked = maxWidth < 265.dp * LocalDensity.current.fontScale
+                    val tools: @Composable (Modifier) -> Unit = { slot ->
+                        PlannerTool("Карта неба", SkySymbol.SKY, colors.primary, slot.testTag("open-sky-map"), stacked) { showingMap = true }
+                        PlannerTool("Календарь", SkySymbol.CALENDAR, colors.secondary, slot.testTag("open-sky-calendar"), stacked) { showingCalendar = true }
+                        PlannerTool("Засветка", SkySymbol.LIGHTS, colors.warning, slot.testTag("open-light-atlas"), stacked) { showingLights = true }
+                    }
+                    if (stacked) Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        tools(Modifier.fillMaxWidth())
+                    } else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        tools(Modifier.weight(1f).fillMaxHeight())
                     }
                 }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 50.dp)
+                    .clip(MaterialTheme.shapes.medium).clickable(role = Role.Button) { forecast = !forecast }
+                    .padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SkyGlyph(SkySymbol.MOON, colors.primary, Modifier.size(21.dp))
+                    Text(if (forecast) "Скрыть прогноз" else "Прогноз на 7 ночей", Modifier.weight(1f).padding(horizontal = 10.dp),
+                        style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                    AstroChevron(angle = if (forecast) -90f else 90f)
+                }
             }
-            if (below.isNotEmpty()) {
-                AstroTextButton(if (showBelowHorizon) "Скрыть цели под горизонтом" else "Под горизонтом · ${below.size}",
-                    { showBelowHorizon = !showBelowHorizon })
-                if (showBelowHorizon) AstroCard(Modifier.fillMaxWidth()) {
-                    below.forEachIndexed { index, (obj, _) ->
-                        if (index > 0) HorizontalDivider()
-                        PlannerTargetRow(obj, null, aimAt)
+            if (forecast) item("forecast") {
+                NightForecast(place, target, now) { target = it }
+                Spacer(Modifier.height(10.dp))
+            }
+            val partition = sky
+            if (partition == null) {
+                item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            } else {
+                val (above, below) = partition
+                item("horizon") {
+                    FlowRow(Modifier.fillMaxWidth().selectableGroup(), maxItemsInEachRow = if (largeText) 1 else 2) {
+                        HorizonTab("Над горизонтом · ${above.size}", !showBelowHorizon, Modifier.weight(1f)) { showBelowHorizon = false }
+                        HorizonTab("Под горизонтом · ${below.size}", showBelowHorizon, Modifier.weight(1f)) { showBelowHorizon = true }
                     }
+                    Spacer(Modifier.height(8.dp))
+                }
+                val entries = if (showBelowHorizon) below else above
+                itemsIndexed(entries, key = { _, entry -> entry.first.name }, contentType = { _, _ -> "sky-target" }) { index, entry ->
+                    PlannerTargetRow(entry.first, entry.second, index == 0, index == entries.lastIndex, largeText, aimAt)
                 }
             }
         }
     }
     if (finding) {
         val guide = SkyGuide(place, target, calibration)
-        SkyFinderDialog(guide, now, cameraPermission, requestCamera, onBack = { finding = false },
+        SkyFinderDialog(guide, plannerNow(), cameraPermission, requestCamera, onBack = { finding = false },
             onCamera = {
                 finding = false
                 onOpenCamera(guide)
@@ -159,16 +205,79 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     }
 }
 
+private typealias TargetEntry = Pair<PlannerTarget, Topocentric>
+
 @Composable
-internal fun PlannerTargetRow(target: PlannerTarget, hint: String?, onClick: (PlannerTarget) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("planner-target-${target.name}").clickable(role = Role.Button) { onClick(target) }
-        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(target.label, style = MaterialTheme.typography.titleMedium)
-            if (hint != null) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall)
+private fun PlannerTool(label: String, symbol: SkySymbol, accent: Color, modifier: Modifier, stacked: Boolean,
+                        onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val gradient = remember(accent, colors.surface) {
+        Brush.linearGradient(listOf(lerp(colors.surface, accent, .13f), colors.surface))
+    }
+    val button = modifier.clip(MaterialTheme.shapes.medium).background(gradient)
+        .clickable(role = Role.Button, onClick = onClick)
+    if (stacked) Row(button.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        SkyGlyph(symbol, accent, Modifier.size(24.dp))
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        AstroChevron(tint = accent)
+    } else Column(button.padding(horizontal = 4.dp, vertical = 13.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        SkyGlyph(symbol, accent, Modifier.size(30.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun HorizonTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.heightIn(min = 48.dp).selectable(selected, role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Text(label, Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.labelLarge,
+            color = if (selected) colors.primary else colors.onSurfaceVariant, textAlign = TextAlign.Center)
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp)
+            .background(if (selected) colors.primary else colors.outlineVariant.copy(alpha = .4f)))
+    }
+}
+
+@Composable
+private fun PlannerTargetRow(target: PlannerTarget, position: Topocentric, first: Boolean, last: Boolean,
+                             largeText: Boolean, onClick: (PlannerTarget) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val symbol = when {
+        target == PlannerTarget.MOON -> SkySymbol.MOON
+        target.body != null -> SkySymbol.PLANET
+        target.pattern != null -> SkySymbol.SKY
+        target.deepSkyKind == DeepSkyKind.CLUSTER -> SkySymbol.CLUSTER
+        target.deepSkyKind == DeepSkyKind.GALAXY -> SkySymbol.GALAXY
+        target.deepSkyKind == DeepSkyKind.NEBULA -> SkySymbol.NEBULA
+        else -> SkySymbol.STAR
+    }
+    val tint = when (symbol) {
+        SkySymbol.MOON, SkySymbol.PLANET -> colors.warning
+        SkySymbol.CLUSTER, SkySymbol.GALAXY, SkySymbol.NEBULA -> colors.secondary
+        else -> colors.primary
+    }
+    val top = if (first) 20.dp else 0.dp
+    val bottom = if (last) 20.dp else 0.dp
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(colors.surface)
+        .heightIn(min = 60.dp).testTag("planner-target-${target.name}")
+        .semantics { stateDescription = skyDirectionWords(position.azimuth, position.altitude) }
+        .clickable(role = Role.Button) { onClick(target) }.padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        SkyGlyph(symbol, tint, Modifier.size(36.dp).background(tint.copy(alpha = .09f), CircleShape).padding(7.dp))
+        val direction = "${compassDirection(position.azimuth)}  ${position.altitude.roundToInt()}°"
+        val name = Modifier.weight(1f).padding(horizontal = 10.dp)
+        if (largeText) {
+            Column(name) {
+                Text(target.label, style = MaterialTheme.typography.titleSmall)
+                Text(direction, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+        } else {
+            Text(target.label, name, style = MaterialTheme.typography.titleSmall)
+            Text(direction, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
         }
-        AstroChevron(Modifier.padding(start = 12.dp))
+        AstroChevron(Modifier.padding(start = 6.dp), tint = colors.onSurfaceVariant.copy(alpha = .7f))
     }
 }
 
