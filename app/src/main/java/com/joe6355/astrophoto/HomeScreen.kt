@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,12 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.joe6355.astrophoto.ui.AstroChevron
 import com.joe6355.astrophoto.ui.AstroPrimaryButton
 import com.joe6355.astrophoto.ui.AstroSecondaryButton
 import com.joe6355.astrophoto.ui.AstroTestTags
@@ -58,7 +61,6 @@ fun AstroHomeScreen(
     val scene = OrbitScene.entries[sceneIndex]
     val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val heroText = if (light) AstroColors.TextPrimary else MaterialTheme.colorScheme.onBackground
-    val heroSecondary = if (light) AstroColors.TextSecondary else MaterialTheme.colorScheme.onSurfaceVariant
     val heroAccent = if (light) AstroColors.Primary else MaterialTheme.colorScheme.primary
     BoxWithConstraints(modifier.fillMaxSize().safeDrawingPadding()) {
         val density = LocalDensity.current
@@ -84,16 +86,9 @@ fun AstroHomeScreen(
                             }
                         }
                     }
-                    Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 22.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("ВАША СЛЕДУЮЩАЯ НОЧЬ", style = MaterialTheme.typography.labelMedium,
-                            color = heroAccent, letterSpacing = 1.2.sp)
-                        Text("Ближе\nк звёздам.", color = heroText,
-                            style = MaterialTheme.typography.displaySmall.copy(fontSize = 38.sp, lineHeight = 40.sp,
-                                fontWeight = FontWeight.Normal, letterSpacing = (-1).sp))
-                        Text("От первого кадра\nдо вашего снимка неба.", style = MaterialTheme.typography.bodyMedium,
-                            color = heroSecondary)
-                    }
+                    Text("Ближе\nк звёздам", Modifier.padding(22.dp), color = heroText,
+                        style = MaterialTheme.typography.displaySmall.copy(fontSize = 38.sp, lineHeight = 40.sp,
+                            fontWeight = FontWeight.Normal, letterSpacing = (-1).sp))
                 }
             }
         }
@@ -107,35 +102,40 @@ fun AstroHomeScreen(
                     }
                     FlowRow(Modifier.fillMaxWidth().testTag(AstroTestTags.HomeSecondaryNavigation),
                         horizontalArrangement = Arrangement.SpaceEvenly) {
-                        AstroTextButton("Настройки", onOpenSettings)
-                        AstroTextButton("Камера", onOpenCamera)
-                        AstroTextButton("Обработка", onOpenSessions)
+                        AstroTextButton(onClick = onOpenSettings) {
+                            Icon(painterResource(R.drawable.ic_album_sliders), null, Modifier.size(18.dp))
+                            Text("Настройки", Modifier.padding(start = 6.dp))
+                        }
+                        AstroTextButton(onClick = onOpenSessions) {
+                            Icon(painterResource(R.drawable.ic_album_layers), null, Modifier.size(18.dp))
+                            Text("Обработка", Modifier.padding(start = 6.dp))
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (recentSession == null) "Ваши съёмки" else "Продолжить работу",
+                    Text(if (recentSession == null) "Ваши съёмки" else "Последняя съёмка",
                         Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    AstroTextButton("Все", onOpenSessions)
+                    if (recentSession != null) AstroTextButton("Все", onOpenSessions)
                 }
                 Card(
                     onClick = if (recentSession == null) onOpenSessions else onOpenRecentSession,
-                    modifier = Modifier.fillMaxWidth().testTag(AstroTestTags.HomeSessions),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(AstroTestTags.HomeSessions),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                    recentSession?.let { session ->
-                        SessionCover(session, Modifier.size(58.dp, 68.dp).clip(MaterialTheme.shapes.small), maxSize = 160)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(recentSession?.sessionName ?: "Кадры и готовые результаты",
-                            style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(recentSession?.let { "Основные: ${it.lightFrames} · Тёмные: ${it.darkFrames}" }
-                            ?: "Откройте съёмки, чтобы выбрать кадры для обработки.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(if (recentSession == null) "Открыть съёмки →" else "Открыть съёмку →",
-                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    }
+                        recentSession?.let { session ->
+                            SessionCover(session, Modifier.size(58.dp, 68.dp).clip(MaterialTheme.shapes.small), maxSize = 160)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(recentSession?.sessionName ?: "Открыть снимки",
+                                style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            recentSession?.let {
+                                Text("Основные · ${it.lightFrames}   Тёмные · ${it.darkFrames}",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        AstroChevron()
                     }
                 }
             }

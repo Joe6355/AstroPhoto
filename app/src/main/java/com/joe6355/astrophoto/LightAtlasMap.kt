@@ -23,9 +23,11 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,7 +36,6 @@ import androidx.compose.ui.unit.sp
 import com.joe6355.astrophoto.ui.theme.AstroColors
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.conflate
-import java.util.Locale
 import kotlin.math.*
 
 @Stable
@@ -178,8 +179,6 @@ internal fun rememberAtlasFrame(
     return frame
 }
 
-internal fun AtlasPoint.coordinates() = String.format(Locale.ROOT, "%.3f°, %.3f°", lat, lon)
-
 private class CityLabel(val place: PlannerPlace, val image: ImageBitmap)
 
 // Rasterise outlined names once for the padded area. A pan then draws small sprites
@@ -259,9 +258,11 @@ private fun DrawScope.drawCities(view: AtlasView, labels: List<CityLabel>, ink: 
 @Composable
 internal fun AtlasMap(
     camera: AtlasCamera, frame: AtlasFrame?, cities: List<PlannerCity>, origin: AtlasPoint,
-    night: Boolean, modifier: Modifier, move: (AtlasView, Boolean) -> Unit
+    night: Boolean, modifier: Modifier, move: (AtlasView, Boolean) -> Unit, onRoute: (AtlasPoint) -> Unit
 ) {
     val onMove by rememberUpdatedState(move)
+    val route by rememberUpdatedState(onRoute)
+    val haptic = LocalHapticFeedback.current
     fun change(view: AtlasView) = onMove(view, false)
     val ink = if (night) AstroColors.RedNightPrimary else Color.White
     val density = LocalDensity.current
@@ -284,20 +285,30 @@ internal fun AtlasMap(
         val grid = frame?.grid ?: return@produceState
         value = withContext(Dispatchers.Default) { grid.cityLabels(cities, Paint(text), Paint(halo)) { ensureActive() } }
     }
+    val ready = frame != null
     Box(modifier.background(if (night) Color.Black else Color(0xFF0D172C))) {
         Canvas(Modifier.matchParentSize().graphicsLayer().testTag("light-map").semantics {
             val view = camera.settled
             contentDescription = "Карта ночных огней. Ширина ${view.widthKm.roundToInt()} км. Центр ${view.centre.coordinates()}."
-        }.pointerInput(camera) {
+        }.pointerInput(camera, ready, haptic) {
+            if (!ready) return@pointerInput
+            fun select(position: Offset): AtlasPoint {
+                val view = camera.view
+                val point = view.at(position.x / size.width.toDouble() - .5,
+                    (position.y - size.height * .5) / size.width)
+                change(view.copy(centre = point))
+                return point
+            }
             detectTapGestures(
                 onDoubleTap = { p ->
                     change(camera.view.transform(p.x / size.width.toDouble() - .5,
                         (p.y - size.height * .5) / size.width, 0.0, 0.0, 2.0))
                 },
-                onTap = { p ->
-                    val view = camera.view
-                    change(view.copy(centre = view.at(p.x / size.width.toDouble() - .5,
-                        (p.y - size.height * .5) / size.width)))
+                onTap = { select(it) },
+                onLongPress = {
+                    val destination = select(it)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    route(destination)
                 }
             )
         }.pointerInput(camera) {

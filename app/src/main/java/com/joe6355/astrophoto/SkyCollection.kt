@@ -112,9 +112,8 @@ internal fun SkyCollectionDialog(sessions: List<SessionSummary>, onDismiss: () -
                     objects == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     selectedObject != null -> CollectionFrames(selectedObject)
                     catalogue.isEmpty() -> {
-                        Text("Здесь появятся объекты с ваших снимков", style = MaterialTheme.typography.titleMedium)
-                        Text("В альбоме нажмите «Распознать объекты» или откройте JPEG и включите «Звёзды». " +
-                            "Одного выбора цели на карте недостаточно.", Modifier.padding(top = 8.dp))
+                        Text("Пока нет объектов", style = MaterialTheme.typography.titleMedium)
+                        Text("В альбоме нажмите «Распознать объекты» или включите «Звёзды» на фото.", Modifier.padding(top = 8.dp))
                     }
                     else -> {
                         val collected = remember(catalogue) { catalogue.count { it.count > 0 } }
@@ -132,7 +131,7 @@ internal fun SkyCollectionDialog(sessions: List<SessionSummary>, onDismiss: () -
                             item("summary") {
                                 Text("В коллекции · $collected", style = MaterialTheme.typography.headlineSmall,
                                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("collection-count"))
-                                if (pending > 0) Text("Ещё $pending по координатам. Откройте объект и проверьте снимок.",
+                                if (pending > 0) Text("Ждут проверки · $pending",
                                     style = MaterialTheme.typography.bodyMedium)
                             }
                             item("search") {
@@ -189,8 +188,8 @@ private fun CollectionFrames(obj: CollectedObject) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
             Text("${obj.type.singular}  ·  Кадров в коллекции ${obj.count}", style = MaterialTheme.typography.titleMedium)
-            if (deep != null) Text("На снимке отмечены координаты объекта. Увеличьте фото и отметьте только те кадры, " +
-                "где его действительно видно.", style = MaterialTheme.typography.bodyMedium)
+            if (deep != null) Text("Метка показывает расчётное место. Добавляйте кадры, где объект виден.",
+                style = MaterialTheme.typography.bodyMedium)
             if (saveFailed) Text("Не удалось сохранить отметку", color = MaterialTheme.colorScheme.error)
         }
         items(obj.frames, key = { it.match.key }) { frame ->

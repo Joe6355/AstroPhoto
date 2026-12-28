@@ -173,10 +173,10 @@ private fun SkyFinderScreen(guide: SkyGuide, now: Instant, cameraPermission: Boo
         if (canPreview && !streaming) { delay(12_000); failed = true }
     }
     val help = when {
-        !above -> "Выберите другой объект или посмотрите прогноз на семь ночей."
+        !above -> "Смените цель или откройте прогноз."
         aim.needsCalibration -> "Отойдите от металла и плавно опишите телефоном восьмёрку."
-        aim.projection?.centered == true -> "Удерживайте телефон в этом положении."
-        aim.projection != null -> "Поворачивайте телефон по стрелке. Совместите метку с перекрестием."
+        aim.projection?.centered == true -> "Держите телефон неподвижно."
+        aim.projection != null -> "Совместите метку с прицелом."
         else -> skyDirectionWords(aim.position.azimuth, aim.position.altitude) + "."
     }
     val viewer: @Composable (Modifier) -> Unit = { modifier ->

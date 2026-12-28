@@ -5,6 +5,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
+import kotlinx.coroutines.test.StandardTestDispatcher
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -16,7 +17,9 @@ import org.junit.Test
 class NightPlannerScreenTest {
     @get:Rule(order = 0) val timeout = org.junit.rules.Timeout.seconds(100)
     @get:Rule(order = 1) val foreground = AstroUiForegroundRule()
-    @get:Rule(order = 2) val compose = createAndroidComposeRule<AstroUiTestActivity>()
+    // Queue IO completions on the Compose clock so they cannot resume inside the first layout.
+    @OptIn(ExperimentalTestApi::class)
+    @get:Rule(order = 2) val compose = createAndroidComposeRule<AstroUiTestActivity>(StandardTestDispatcher())
 
     private val preferences by lazy {
         InstrumentationRegistry.getInstrumentation().context.getSharedPreferences("planner_picker_ui_test", Context.MODE_PRIVATE)

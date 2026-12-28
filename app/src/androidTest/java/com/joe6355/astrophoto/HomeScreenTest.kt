@@ -14,10 +14,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -111,7 +113,8 @@ class HomeScreenTest {
             }
         }
         composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Интерфейс"))
-        composeRule.onNodeWithText("Интерфейс").performClick()
+        val section = composeRule.onNodeWithText("Интерфейс")
+        section.assert(hasStateDescription("Свёрнуто")).performClick().assert(hasStateDescription("Развёрнуто"))
         val row = composeRule.onNodeWithText("Плавные переходы")
         row.performScrollTo().assertIsOn().performClick()
         row.assertIsOff()
@@ -158,7 +161,8 @@ class HomeScreenTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText("Настройки").performClick()
         composeRule.runOnIdle { assertEquals("settings", destination) }
-        composeRule.onNodeWithText("Камера").performClick()
+        composeRule.onNodeWithText("Камера").assertDoesNotExist()
+        composeRule.onNodeWithText("Начать съёмку").assertIsDisplayed()
         composeRule.onNodeWithText("Обработка").performClick()
         composeRule.runOnIdle { assertEquals("sessions", destination) }
         composeRule.onNodeWithText("План съёмки").performClick()

@@ -1909,7 +1909,7 @@ internal fun ManualControlsPanel(
                 modifier = Modifier.padding(top = 6.dp)
             )
             Text(
-                text = "Астрорежим: JPEG, ∞, длинная выдержка, серия кадров",
+                text = "Серия JPEG · фокус ∞ · длинная выдержка",
                 modifier = Modifier.padding(top = 4.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1921,12 +1921,6 @@ internal fun ManualControlsPanel(
                 },
                 label = { Text("Гистограмма") },
                 modifier = Modifier.padding(top = 8.dp)
-            )
-            Text(
-                text = "Лёгкий анализ яркости live preview.",
-                modifier = Modifier.padding(top = 3.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             AstroTextButton(
                 onClick = { presetsExpanded = !presetsExpanded },
@@ -2301,12 +2295,9 @@ internal fun ManualControlsPanel(
             minimumIntegrationPlan?.let { plan ->
                 Text(
                     text = if (plan.reachesTarget) {
-                        "Нативный предел одного кадра: ${formatExposure(plan.exposurePerFrameNs)}. " +
-                            "Σ 30 сек автоматически создаст серию ${plan.frameCount} × " +
-                            "${formatExposure(plan.exposurePerFrameNs)} для последующего stacking."
+                        "Σ 30 сек — серия для сложения · ${plan.frameCount} × ${formatExposure(plan.exposurePerFrameNs)}"
                     } else {
-                        "Нативный предел одного кадра слишком мал для накопления 30 сек " +
-                            "в пределах 500 кадров."
+                        "Для 30 секунд нужно больше 500 кадров."
                     },
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
@@ -2341,7 +2332,7 @@ internal fun ManualControlsPanel(
                     onApplyLongExposureToPreviewChanged(!applyLongExposureToPreview)
                 },
                 label = {
-                    Text("Применять длинную выдержку к preview")
+                    Text("Длинная выдержка в видоискателе")
                 },
                 enabled = !controlsLocked && !vendorExtendedExposureSelected,
                 modifier = Modifier.padding(top = 8.dp)
@@ -2349,17 +2340,14 @@ internal fun ManualControlsPanel(
             if (vendorExtendedExposureSelected) {
                 Text(
                     text = "${capabilities.extendedExposureProvider ?: "Камера"}: " +
-                        "расширенная выдержка применяется только к снимку; " +
-                        "preview остаётся быстрым.",
+                        "расширенная выдержка работает только на снимке.",
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else if (!applyLongExposureToPreview && exposureTimeNs > 1_000_000_000L) {
                 Text(
-                    text = "Для плавности preview использует автоэкспозицию и авто-ISO. " +
-                        "Ручные значения применяются к сохраняемому кадру и показываются " +
-                        "в строке «Фактически».",
+                    text = "В видоискателе выдержка и ISO автоматические, на снимке — ваши.",
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2844,7 +2832,7 @@ internal fun presetExposureWarning(
             preset.iso >= 800 &&
             preset.exposureTimeNs >= 5_000_000_000L
         ) {
-            "Live preview уже выглядит ярким. Этот пресет может дать пересвет."
+            "Кадр уже яркий. Возможен пересвет."
         } else {
             null
         }

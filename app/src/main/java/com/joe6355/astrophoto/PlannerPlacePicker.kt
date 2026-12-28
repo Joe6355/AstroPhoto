@@ -45,7 +45,7 @@ internal fun PlannerPlacePicker(current: PlannerPlace?, autoStart: Boolean, stor
         requesting = false
         locating = context.hasPlannerLocationPermission()
         store.recordPermission(granted = locating)
-        if (!locating) message = "Доступ к местоположению выключен. Можно найти город по названию."
+        if (!locating) message = "Геолокация выключена. Выберите город."
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissionResult() }
     val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { permissionResult() }
@@ -72,7 +72,7 @@ internal fun PlannerPlacePicker(current: PlannerPlace?, autoStart: Boolean, stor
                 val fix = try { context.locatePlannerPlace() } catch (_: SecurityException) { null }
                 locating = false
                 if (fix != null) finish(fix, true)
-                else message = "Телефон не определил место. Выберите город или повторите на открытом воздухе."
+                else message = "Место не определено. Выберите город."
             }
         }
     }
@@ -101,7 +101,7 @@ internal fun PlannerPlacePicker(current: PlannerPlace?, autoStart: Boolean, stor
                 val results = matches
                 when {
                     results == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    results.isEmpty() -> Text("Такого города нет в справочнике. Попробуйте ближайший город или «Моё местоположение».")
+                    results.isEmpty() -> Text("Город не найден. Попробуйте соседний.")
                     else -> results.forEach { result ->
                         Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { finish(result.place, false) }
                             .padding(vertical = 7.dp)) {

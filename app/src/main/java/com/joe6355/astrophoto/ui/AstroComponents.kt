@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -502,14 +503,17 @@ fun AstroExpandableSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .semantics { stateDescription = if (expanded) "Развёрнуто" else "Свёрнуто" }
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) "Свернуть" else "Открыть") {
+                        expanded = !expanded
+                    }
                     .heightIn(min = 48.dp)
                     .padding(horizontal = AstroSpacing.Md, vertical = AstroSpacing.Sm),
                 horizontalArrangement = Arrangement.spacedBy(AstroSpacing.Sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                Text(if (expanded) "Свернуть" else "Открыть", style = MaterialTheme.typography.labelMedium)
+                AstroChevron(angle = if (expanded) -90f else 90f)
             }
         }
         if (expanded) {

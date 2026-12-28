@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -59,6 +60,7 @@ internal fun SkyCalendarScreen(place: PlannerPlace, today: LocalDate, onBack: ()
     var filter by rememberSaveable { mutableStateOf<SkyEventType?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var todayClick by remember { mutableIntStateOf(0) }
+    var showInfo by rememberSaveable { mutableStateOf(false) }
     val cache = remember(place) { mutableStateMapOf<YearMonth, List<SkyEvent>?>() }
     val active = pager.settledPage
     LaunchedEffect(place, base, active, retry) {
@@ -137,12 +139,23 @@ internal fun SkyCalendarScreen(place: PlannerPlace, today: LocalDate, onBack: ()
                     else -> items(shown, key = { it.title + it.peak.toString() }) { event -> CalendarEvent(event, place) }
                 }
                 item("calendar-source") {
-                    Text("Время места наблюдения · ${place.zone.id}\nРасчёт без погоды и рельефа. Пики 12 ежегодных потоков " +
-                        "ориентировочные, возможен сдвиг на соседнюю ночь.\nAstronomy Engine · IMO, календарь 2027, табл. 5",
-                        Modifier.padding(4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AstroTextButton(onClick = { showInfo = true }, modifier = Modifier.testTag("calendar-info")) {
+                        Icon(painterResource(R.drawable.ic_album_info), null, Modifier.size(17.dp))
+                        Text("Местное время и расчёт событий", Modifier.padding(start = 6.dp),
+                            style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }
+    }
+    if (showInfo) {
+        AlertDialog(onDismissRequest = { showInfo = false }, title = { Text("Как читать календарь") },
+            text = {
+                Text("Время в месте наблюдения · ${place.name} (${place.zone.id}). " +
+                    "Погода и рельеф не учтены. Пик метеорного потока может сдвинуться на соседнюю ночь." +
+                    "\n\nAstronomy Engine · IMO, календарь 2027, табл. 5")
+            },
+            confirmButton = { AstroTextButton("Понятно", { showInfo = false }) })
     }
 }
 

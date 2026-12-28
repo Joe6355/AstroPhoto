@@ -296,7 +296,7 @@ fun JpegStackingBlock(
         !starTrails -> (sourceSelection as? StackingSourceSelection.Invalid)?.message
         sourceSelection is StackingSourceSelection.Invalid || selectedCropEntries.isNotEmpty() &&
             !sameCropArea(selectedCropEntries) ->
-            "Для треков нужны минимум два кадра с одинаковой областью обрезки. Примените обрезку ко всем или выберите исходные JPEG."
+            "Нужны два кадра или больше. Обрежьте их одинаково или выберите исходные JPEG."
         else -> null
     }
     val darkFrames = frames.filter {
@@ -649,7 +649,7 @@ fun JpegStackingBlock(
                 )
             }
             if (starTrails && !stacking) {
-                Text("Сохраним самые яркие участки каждого кадра без выравнивания. Нужна серия с неподвижной камеры. Чем короче паузы, тем ровнее дуги.",
+                Text("Для ровных дуг нужна серия со штатива с короткими паузами.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FavoritesSwitch(favoritesOnly, !loading) { favoritesOnly = it }
                 if (!loading && sourceError == null) {
@@ -673,7 +673,7 @@ fun JpegStackingBlock(
                         val unavailableReason = processingProfileUnavailableReason(
                             profile, selectedFrames.size, sourceError, loading, stacking, operationsEnabled
                         )
-                        Text("Выровняем звёзды и объединим кадры в один снимок. Исходники сохранятся.",
+                        Text("Сложение по звёздам. Исходники сохранятся.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ProcessingProfileAvailability(unavailableReason, selectedFrames.size, Modifier.weight(1f))
@@ -798,7 +798,7 @@ fun JpegStackingBlock(
                 }
             }
             Text(
-                text = "Безопасный режим применяет сдвиг только при уверенном совпадении; усиленный оставлен для ручных экспериментов.",
+                text = "В безопасном режиме сдвиг применяется только при уверенном совпадении.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )

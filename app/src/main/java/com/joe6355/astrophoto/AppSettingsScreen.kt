@@ -54,14 +54,6 @@ fun AppSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(AstroSpacing.Md)
         ) {
             item {
-                Text(
-                    text = "Параметры съёмки, обработки и интерфейса",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            item {
                 AstroExpandableSection(
                     title = "Настройки камеры",
                     initiallyExpanded = true
@@ -76,11 +68,11 @@ fun AppSettingsScreen(
                         }
                     )
                     AstroSettingRow(
-                        title = "Быстрый preview",
+                        title = "Быстрый предпросмотр",
                         description = if (settings.fastPreviewEnabled) {
                             "Длинная выдержка применяется только к снимку"
                         } else {
-                            "Ручная выдержка применяется и к preview"
+                            "Выдержка влияет и на предпросмотр"
                         },
                         checked = settings.fastPreviewEnabled,
                         onCheckedChange = {
@@ -93,8 +85,7 @@ fun AppSettingsScreen(
                         }
                     )
                     AstroSettingRow(
-                        title = "Гистограмма в preview",
-                        description = "Анализ яркости поверх изображения камеры",
+                        title = "Гистограмма в видоискателе",
                         checked = settings.histogramEnabled,
                         onCheckedChange = {
                             onSettingsChanged(settings.copy(histogramEnabled = it))
@@ -155,7 +146,7 @@ fun AppSettingsScreen(
                 AstroExpandableSection(title = "Интерфейс") {
                     AstroSettingRow(
                         title = "Плавные переходы",
-                        description = "Сдвиг вкладок, плавное увеличение экранов, анимация панелей и фона главной",
+                        description = "Анимация экранов и фона на главной",
                         checked = settings.transitionsEnabled,
                         onCheckedChange = { onSettingsChanged(settings.copy(transitionsEnabled = it)) },
                         modifier = Modifier.testTag("settings-transitions")

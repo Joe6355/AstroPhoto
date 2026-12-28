@@ -21,12 +21,12 @@ import com.joe6355.astrophoto.ui.AstroPrimaryButton
 @Composable
 internal fun WhatsNewSheet(onDismiss: () -> Unit) {
     SessionAlbumSheet("Что нового в ${BuildConfig.VERSION_NAME}", onDismiss) {
-        Highlight(R.drawable.ic_album_scan, "Карта неба и наведение",
-            "В «Плане съёмки» выберите цель на карте. Совместите прицел камеры с кругом цели.")
-        Highlight(R.drawable.ic_album_layers, "Звёзды на ваших фото",
-            "Откройте JPEG и нажмите «Звёзды». Имена звёзд, линии созвездий и метки галактик работают без интернета.")
-        Highlight(R.drawable.ic_album_images, "Поиск по объекту",
-            "Нажмите «Распознать объекты» в сессии. В «Съёмках» выберите «По объекту», чтобы найти кадры по названию или номеру.")
+        Highlight(R.drawable.ic_album_route, "Карта засветки",
+            "Удерживайте точку на карте, чтобы открыть маршрут в навигаторе.")
+        Highlight(R.drawable.ic_album_trails, "Звёздные треки",
+            "Снимите серию со штатива и соедините следы звёзд в дуги.")
+        Highlight(R.drawable.ic_album_images, "Моя коллекция",
+            "В «Съёмках» теперь видно, какие звёзды и созвездия вы уже сняли.")
         AstroPrimaryButton("Понятно", onDismiss, Modifier.fillMaxWidth().padding(top = 8.dp))
     }
 }

@@ -1,7 +1,12 @@
 package com.joe6355.astrophoto
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -19,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.joe6355.astrophoto.ui.*
 import com.joe6355.astrophoto.ui.theme.AstroColors
@@ -53,7 +59,8 @@ private fun nearestZone(point: AtlasPoint, place: PlannerPlace, cities: List<Pla
 
 @Composable
 internal fun LightAtlasScreen(place: PlannerPlace, onBack: () -> Unit, onSelect: (PlannerPlace) -> Unit) {
-    val context = LocalContext.current.applicationContext
+    val activity = LocalContext.current
+    val context = activity.applicationContext
     val origin = remember(place) { AtlasPoint(place.latitude, place.longitude) }
     val camera = rememberSaveable(origin, saver = atlasViewSaver) { AtlasCamera(AtlasView(origin, 160.0)) }
     val night = MaterialTheme.colorScheme.primary == AstroColors.RedNightPrimary
@@ -95,14 +102,19 @@ internal fun LightAtlasScreen(place: PlannerPlace, onBack: () -> Unit, onSelect:
         search = scope.launch {
             try {
                 val point = withContext(Dispatchers.Default) { data.darkerNear(origin) { ensureActive() } }
-                if (point == null) message = "В 5–80 км от исходной точки не нашли сушу с меньшей засветкой."
+                if (point == null) message = "В 5–80 км нет мест с меньшей засветкой."
                 else {
                     camera.move(AtlasView(point, maxOf(80.0, origin.distanceTo(point) * 2.5)))
-                    message = "Здесь темнее. Проверьте доступность места и маршрут."
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { message = "Не удалось выполнить поиск." }
             finally { if (isActive) search = null }
+        }
+    }
+    fun route(point: AtlasPoint) {
+        if (!point.openDirections { activity.startActivity(it) }) {
+            Toast.makeText(context, "Нет навигатора или браузера. Нажмите на координаты, чтобы скопировать.",
+                Toast.LENGTH_LONG).show()
         }
     }
     BackHandler { onBack() }
@@ -137,11 +149,12 @@ internal fun LightAtlasScreen(place: PlannerPlace, onBack: () -> Unit, onSelect:
                 failed = true
             }
             val map: @Composable (Modifier) -> Unit = { modifier ->
-                AtlasMap(camera, frame, cities.orEmpty(), origin, night, modifier.clip(MaterialTheme.shapes.large), ::move)
+                AtlasMap(camera, frame, cities.orEmpty(), origin, night, modifier.clip(MaterialTheme.shapes.large),
+                    ::move, ::route)
             }
             val panel: @Composable () -> Unit = {
                 AtlasPanel(camera, frame?.grid, origin, place.name, palette, message, search != null,
-                    canSearch = atlas != null, onDarker = ::darker, onConfirm = { confirming = true })
+                    canSearch = atlas != null, onDarker = ::darker, onConfirm = { confirming = true }, onRoute = ::route)
             }
             if (wide) {
                 Row(Modifier.fillMaxSize().padding(bottom = bottom), horizontalArrangement = Arrangement.spacedBy(spacing)) {
@@ -173,13 +186,12 @@ private fun AtlasConfirmation(
         val catalogue = cities ?: return@produceState
         if (catalogue.isNotEmpty()) value = withContext(Dispatchers.Default) { nearestZone(point, place, catalogue) }
     }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Сохранить точку?") },
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Заменить место в плане?") },
         text = {
             Text(when {
-                cities?.isEmpty() == true -> "Справочник городов недоступен. Не удалось определить часовой пояс."
+                cities?.isEmpty() == true -> "Не удалось определить часовой пояс."
                 zone == null -> "Определяем часовой пояс…"
-                else -> "${point.coordinates()}\nЧасовой пояс по ближайшему городу или исходной точке · ${zone?.id}. " +
-                    "Проверьте его, если рядом граница. Эта точка заменит выбранное место в планировщике."
+                else -> "${point.coordinates()}\nПроверьте часовой пояс · ${zone?.id}"
             })
         },
         confirmButton = { AstroTextButton("Выбрать", {
@@ -190,7 +202,8 @@ private fun AtlasConfirmation(
 @Composable
 private fun AtlasPanel(
     camera: AtlasCamera, grid: AtlasGrid?, origin: AtlasPoint, placeName: String, palette: IntArray,
-    message: String?, searching: Boolean, canSearch: Boolean, onDarker: () -> Unit, onConfirm: () -> Unit
+    message: String?, searching: Boolean, canSearch: Boolean, onDarker: () -> Unit, onConfirm: () -> Unit,
+    onRoute: (AtlasPoint) -> Unit
 ) {
     val point = camera.settled.centre
     val settled = !camera.moving
@@ -213,22 +226,36 @@ private fun AtlasPanel(
             style = MaterialTheme.typography.titleMedium)
         Text("VIIRS · 2024", style = MaterialTheme.typography.labelMedium, color = muted)
     }
-    val location = when {
-        distance <= .05 -> placeName
-        distance < 1.0 -> "${(distance * 1000).roundToInt()} м от «$placeName»"
-        else -> "${distance.roundToInt()} км на ${origin.directionTo(point)} от «$placeName»"
-    }
-    Text("$location  ·  ${point.coordinates()}", Modifier.padding(top = 3.dp).testTag("atlas-coordinates"),
-        style = MaterialTheme.typography.bodyMedium, color = muted)
     val hint = message ?: when {
-        !settled -> "Отпустите карту, чтобы выбрать точку."
-        level == 0 -> "Выберите точку на суше."
-        level == 7 -> "Для этого района нет данных."
-        distance <= .05 -> "Коснитесь карты или сдвиньте её под прицелом."
-        else -> "Оценка по ночным огням с шагом около 3 км."
+        level == 0 -> "Для плана выберите точку на суше"
+        level == 7 -> "За пределами карты засветки"
+        distance <= .05 -> "Удерживайте точку на карте для маршрута"
+        distance < 1.0 -> "${(distance * 1000).roundToInt()} м от «$placeName»"
+        else -> "${distance.roundToInt()} км от «$placeName» · ${origin.directionTo(point)}"
     }
-    Text(hint, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodySmall, color = muted)
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp).height(IntrinsicSize.Min),
+    Text(hint, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = muted)
+    val coordinates = remember(point) { point.coordinates() }
+    val context = LocalContext.current
+    val enabled = settled && grid != null && !searching
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.clip(MaterialTheme.shapes.small)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Скопировать координаты") {
+                val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return@clickable
+                clipboard.setPrimaryClip(ClipData.newPlainText("Координаты", coordinates))
+                if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Координаты скопированы", Toast.LENGTH_SHORT).show()
+            }.heightIn(min = 48.dp).padding(end = 8.dp).testTag("atlas-coordinates"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Icon(painterResource(R.drawable.ic_album_copy), null, Modifier.size(17.dp), tint = muted)
+            Text(coordinates, style = MaterialTheme.typography.titleMedium)
+        }
+        AstroTextButton({ onRoute(point) }, Modifier.testTag("atlas-route"), enabled,
+            contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Icon(painterResource(R.drawable.ic_album_route), null, Modifier.size(19.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("Маршрут")
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp).height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AstroPrimaryButton(onDarker, Modifier.weight(.9f).fillMaxHeight().testTag("atlas-darker"),
             enabled = settled && canSearch && !searching,
@@ -245,11 +272,10 @@ private fun AtlasHelp(close: () -> Unit) {
     AlertDialog(onDismissRequest = close, title = { Text("Как читать карту") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Прицел отмечает выбранное место. Коснитесь карты или перетащите её. Для увеличения дважды коснитесь карты или разведите пальцы.")
-                Text("Кнопка слоёв показывает и скрывает дороги и реки. Линии Natural Earth схематичны. Для навигации и проверки подъезда используйте актуальную дорожную карту.")
-                Text("«Темнее рядом» ищет сушу в 5–80 км от исходной точки. Кнопка с мишенью возвращает к ней.")
-                Text("Оценка по ночным огням VIIRS за 2024 год с шагом около 3 км. Цвета на карте сглажены. " +
-                    "Уровень в центре берётся из исходных данных. Погода и новые источники света не учтены. Вода и полярные области исключены из поиска.")
+                Text("Коснитесь места или сдвиньте карту под прицел. Двойное касание приближает карту. Нажмите на координаты, чтобы их скопировать.")
+                Text("Удерживайте точку или нажмите «Маршрут». Навигатору или браузеру передаются координаты выбранной точки. Дороги показаны схематично, проверьте подъезд.")
+                Text("«Темнее рядом» ищет сушу в 5–80 км от исходной точки. Мишень возвращает к ней.")
+                Text("Ночные огни VIIRS за 2024 год, шаг около 3 км. Цвета сглажены, оценка под прицелом взята из исходных данных. Погода и новые огни не учтены.")
                 Text("VIIRS · EOG, T. Hengl (2025) · CC BY 4.0\nАдаптация AstroPhoto · doi.org/10.5281/zenodo.17294744\nNatural Earth · дороги и реки 1:10 млн · GeoNames",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

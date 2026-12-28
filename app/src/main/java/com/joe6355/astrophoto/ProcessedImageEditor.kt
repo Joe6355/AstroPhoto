@@ -915,12 +915,6 @@ fun ProcessedImageEditorScreen(
         )
 
         if (controlTab == EditorControlTab.PRESETS) {
-            Text(
-                text = "Нажмите пресет — результат сразу появится в окне выше.",
-                modifier = Modifier.padding(top = 10.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
             EDITOR_PRESETS.forEach { preset ->
                 Card(
                     modifier = Modifier
@@ -1433,7 +1427,7 @@ private fun EditorSlider(
 internal val EDITOR_PRESETS = listOf(
     EditorPreset(
         name = "Звёзды — заметно",
-        description = "Выраженный контраст и резкость как после ручного улучшения перед публикацией.",
+        description = "Больше контраста и резкости.",
         adjustments = ImageAdjustments(
             contrast = 35f,
             gamma = 1.25f,
@@ -1444,7 +1438,7 @@ internal val EDITOR_PRESETS = listOf(
     ),
     EditorPreset(
         name = "Звёзды — максимум",
-        description = "Самый сильный вариант: слабые точки заметнее, но шум тоже может усилиться.",
+        description = "Виднее слабые звёзды. Может усилиться шум.",
         adjustments = ImageAdjustments(
             brightness = 3f,
             contrast = 45f,
@@ -1456,7 +1450,7 @@ internal val EDITOR_PRESETS = listOf(
     ),
     EditorPreset(
         name = "Городское небо",
-        description = "Сильнее затемняет засветку, сохраняет цвет и подчёркивает звёзды.",
+        description = "Приглушает засветку и выделяет звёзды.",
         adjustments = ImageAdjustments(
             brightness = -5f,
             contrast = 38f,
@@ -1469,7 +1463,7 @@ internal val EDITOR_PRESETS = listOf(
     ),
     EditorPreset(
         name = "Луна",
-        description = "Сдерживает яркие области и усиливает детали диска без подъёма фона.",
+        description = "Подчёркивает детали лунного диска.",
         adjustments = ImageAdjustments(
             brightness = -6f,
             contrast = 40f,

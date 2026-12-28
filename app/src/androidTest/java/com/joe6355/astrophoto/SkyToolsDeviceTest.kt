@@ -1,6 +1,9 @@
 package com.joe6355.astrophoto
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -16,6 +20,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.joe6355.astrophoto.ui.theme.AstroPhotoTheme
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.time.Instant
@@ -43,7 +48,9 @@ internal fun saveSkyScreen(label: String) {
 
 class SkyToolsDeviceTest {
     @get:Rule(order = 0) val foreground = AstroUiForegroundRule()
-    @get:Rule(order = 1) val compose = createAndroidComposeRule<AstroUiTestActivity>()
+    // Queue IO completions on the Compose clock so they cannot resume inside the first layout.
+    @OptIn(ExperimentalTestApi::class)
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<AstroUiTestActivity>(StandardTestDispatcher())
     private val city = plannerCities.first()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
@@ -97,6 +104,11 @@ class SkyToolsDeviceTest {
         compose.onNodeWithText("Квадрантиды").assertExists()
         compose.onNodeWithTag("calendar-previous").performScrollTo().performClick()
         compose.waitUntil(35_000) { compose.onAllNodesWithText("Геминиды").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("calendar-list").performScrollToNode(hasTestTag("calendar-info"))
+        compose.onNodeWithTag("calendar-info").performClick()
+        compose.onNodeWithText("Astronomy Engine", substring = true).assertExists()
+        compose.onNodeWithText("Понятно").performClick()
+        compose.onNodeWithText("Astronomy Engine", substring = true).assertDoesNotExist()
     }
 
     @Test fun swipingAcrossNewYearResetsTheSelectedDayButKeepsTheFilter() {
@@ -120,6 +132,75 @@ class SkyToolsDeviceTest {
         compose.onNodeWithTag("calendar-month").assertTextEquals("Декабрь 2026")
     }
 
+    @Test fun holdingAnOffCentrePointOpensItsRouteOnceWithoutSavingOrUsingTheStartLocation() {
+        val place = city.copy(name = "Уфа", latitude = 54.74, longitude = 55.97)
+        val launches = mutableListOf<Intent>()
+        val intercept = object : ContextWrapper(compose.activity) {
+            override fun startActivity(intent: Intent) { launches += intent }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalContext provides intercept) {
+                AstroPhotoTheme { LightAtlasScreen(place, {}, { fail("A route must not change the plan") }) }
+            }
+        }
+        compose.waitUntil(25_000) {
+            compose.onAllNodes(hasTestTag("atlas-route") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        val map = compose.onNodeWithTag("light-map")
+        val coordinates = compose.onNodeWithTag("atlas-coordinates")
+        coordinates.assertTextEquals("54.74000, 55.97000").assertHasClickAction()
+        val size = map.fetchSemanticsNode().size
+        val position = Offset((size.width * 2 / 3).toFloat(), (size.height / 3).toFloat())
+        val expected = AtlasView(AtlasPoint(place.latitude, place.longitude), 160.0)
+            .at(position.x / size.width.toDouble() - .5, (position.y - size.height * .5) / size.width)
+        map.performTouchInput { longClick(position) }
+        compose.waitForIdle()
+        coordinates.assertTextEquals(expected.coordinates())
+        val intent = launches.single()
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("ru.yandex.yandexnavi", intent.`package`)
+        val uri = checkNotNull(intent.data)
+        assertEquals("yandexnavi", uri.scheme)
+        assertEquals("build_route_on_map", uri.host)
+        assertEquals(setOf("lat_to", "lon_to"), uri.queryParameterNames)
+        assertEquals(expected.coordinates(), "${uri.getQueryParameter("lat_to")}, ${uri.getQueryParameter("lon_to")}")
+        compose.onNodeWithTag("atlas-route").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(2, launches.size)
+            assertEquals(uri, launches.last().data)
+        }
+        map.performScrollTo().performTouchInput { swipeUp(durationMillis = 1100) }
+        map.performTouchInput {
+            down(0, center - Offset(width * .1f, 0f))
+            down(1, center + Offset(width * .1f, 0f))
+            advanceEventTime(950)
+            up(1)
+            up(0)
+        }
+        map.performTouchInput { doubleClick(center) }
+        map.performTouchInput { click(position) }
+        compose.runOnIdle { assertEquals(2, launches.size) }
+    }
+
+    @Test fun routeFallbacksKeepTheSignedCoordinatesAndHandleMissingApps() {
+        val point = AtlasPoint(-12.345678, -179.987654)
+        val attempts = mutableListOf<Intent>()
+        assertTrue(point.openDirections { intent ->
+            attempts += intent
+            if (attempts.size == 1) throw SecurityException("blocked")
+            if (intent.`package` != null) throw ActivityNotFoundException()
+        })
+        assertEquals(listOf("ru.yandex.yandexnavi", "ru.yandex.yandexmaps", "com.google.android.apps.maps", null),
+            attempts.map { it.`package` })
+        val browser = checkNotNull(attempts.last().data)
+        assertEquals("https", browser.scheme)
+        assertEquals("yandex.ru", browser.host)
+        assertEquals("~-12.34568,-179.98765", browser.getQueryParameter("rtext"))
+        assertEquals(browser, attempts[1].data)
+        assertEquals("-12.34568,-179.98765", attempts[2].data?.getQueryParameter("destination"))
+        assertFalse(point.openDirections { throw ActivityNotFoundException() })
+    }
+
     @Test fun draggingAndPinchingMoveTheMapWithoutMovingThePageOrSavingThePoint() {
         val place = city.copy(name = "Уфа", latitude = 54.74, longitude = 55.97)
         var saved: PlannerPlace? = null
@@ -127,7 +208,7 @@ class SkyToolsDeviceTest {
         compose.waitUntil(25_000) { compose.onAllNodesWithText("Сильная засветка").fetchSemanticsNodes().isNotEmpty() }
         val map = compose.onNodeWithTag("light-map")
         val original = map.fetchSemanticsNode()
-        val centre = hasContentDescription("54.740°, 55.970°", substring = true)
+        val centre = hasContentDescription("54.74000, 55.97000", substring = true)
         // Slow approach through touch slop, then one coalesced move on the way back.
         // Opposite drags must cancel even when the event spacing differs.
         map.performTouchInput {
@@ -213,6 +294,8 @@ class SkyToolsDeviceTest {
         compose.waitUntil(35_000) {
             compose.onAllNodes(hasTestTag("atlas-darker") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithTag("atlas-coordinates").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("atlas-route").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("atlas-use").performScrollTo().assertIsDisplayed()
         saveSkyScreen("atlas-narrow")
         pressBack()

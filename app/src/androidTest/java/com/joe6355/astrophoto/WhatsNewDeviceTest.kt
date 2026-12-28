@@ -44,12 +44,26 @@ class WhatsNewDeviceTest {
             val prefs = context.getSharedPreferences("astrophoto_camera_settings", Context.MODE_PRIVATE)
             prefs.edit().clear().putBoolean("onboarding_seen", true).putInt("iso", 800).apply()
             assertTrue(store.hasPendingWhatsNew())
+            // 0.10.25 already showed revision 33.
+            prefs.edit().putInt("whats_new_seen", 33).apply()
+            assertTrue(store.hasPendingWhatsNew())
             store.markWhatsNewSeen()
             assertFalse(CameraSettingsStore(context).hasPendingWhatsNew())
             assertTrue(store.load().iso == 800)
         } finally {
             files.forEach { context.deleteSharedPreferences(it) }
         }
+    }
+
+    @Test fun firstRunKeepsThreeShortStepsAndCanFinish() {
+        var finished = false
+        compose.setContent { AstroPhotoTheme { OnboardingDialog { finished = true } } }
+        for ((index, title) in listOf("Выберите цель", "Снимите серию", "Откройте альбом").withIndex()) {
+            compose.onNodeWithText(title).assertIsDisplayed()
+            compose.onNodeWithText("${index + 1} из 3").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(if (index == 2) "Готово" else "Дальше").performClick()
+        }
+        compose.runOnIdle { assertTrue(finished) }
     }
 
     private fun openSheet() {
@@ -62,7 +76,7 @@ class WhatsNewDeviceTest {
 
     @Test fun featuresAndDismissButtonAreReachable() {
         openSheet()
-        for (title in listOf("Карта неба и наведение", "Звёзды на ваших фото", "Поиск по объекту")) {
+        for (title in listOf("Карта засветки", "Звёздные треки", "Моя коллекция")) {
             compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithText("Понятно").performScrollTo().performClick()
