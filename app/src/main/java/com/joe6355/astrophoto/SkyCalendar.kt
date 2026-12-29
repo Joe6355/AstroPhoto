@@ -16,7 +16,8 @@ internal enum class SkyEventType(val label: String) {
 }
 
 internal data class SkyEvent(val type: SkyEventType, val peak: Instant, val title: String, val detail: String,
-                             val solar: Boolean = false, val approximate: Boolean = false)
+                             val solar: Boolean = false, val approximate: Boolean = false,
+                             val observeAt: Instant? = null)
 
 private data class Shower(val name: String, val longitude: Double, val ra: Double, val dec: Double)
 
@@ -60,36 +61,40 @@ private fun crossingTime(start: Instant, end: Instant, initial: Double, angle: (
 private fun solarJ2000(time: Time): Double =
     (rotationEqjEcl().rotate(helioVector(Body.Earth, time)).toSpherical().lon + 180.0).mod(360.0)
 
-private fun observingHint(place: PlannerPlace, peak: Instant, minimumAltitude: (Instant) -> Double): String {
+private fun observingTime(place: PlannerPlace, peak: Instant, minimumAltitude: (Instant) -> Double): Pair<Instant, Double>? {
     val observer = place.observer
     val candidates = (-16L..16L).map { peak.truncatedTo(ChronoUnit.HOURS).plus(it, ChronoUnit.HOURS) }
-    val best = candidates.filter { position(Body.Sun, observer, it).altitude <= -12.0 }
+    return candidates.filter { position(Body.Sun, observer, it).altitude <= -12.0 }
         .map { it to minimumAltitude(it) }.filter { it.second > 0.0 }.maxByOrNull { it.second }
-        ?: return "В тёмные часы рядом с событием цель не видна над горизонтом или небо слишком светлое."
+}
+
+private fun observingHint(place: PlannerPlace, best: Pair<Instant, Double>?): String {
+    if (best == null) return "В тёмные часы рядом с событием цель не видна над горизонтом или небо слишком светлое."
     val height = best.second.roundToInt()
     return "Ориентир · ${eventClock.format(best.first.atZone(place.zone))} · высота ≈ $height°"
 }
 
 private fun showerEvent(shower: Shower, peak: Instant, place: PlannerPlace): SkyEvent {
     val radiant = Spherical(shower.dec, shower.ra, 1.0)
-    val hint = observingHint(place, peak) {
+    val best = observingTime(place, peak) {
         val time = it.astroTime
         val coords = rotationEqjEqd(time).rotate(radiant.toVector(time)).toEquatorial()
         horizon(time, place.observer, coords.ra, coords.dec, Refraction.None).altitude
     }
     return SkyEvent(SkyEventType.SHOWER, peak, shower.name,
-        "Ожидаемый пик потока. Высота указана для радианта.\n$hint", approximate = true)
+        "Ожидаемый пик потока. Высота указана для радианта.\n${observingHint(place, best)}",
+        approximate = true, observeAt = best?.first)
 }
 
 private fun conjunction(a: Body, b: Body, peak: Instant, place: PlannerPlace): SkyEvent {
     val t = peak.astroTime
     val distance = geoVector(a, t, Aberration.None).angleWith(geoVector(b, t, Aberration.None))
     val separation = String.format(Locale.forLanguageTag("ru"), "%.2f°", distance)
-    val hint = observingHint(place, peak) {
+    val best = observingTime(place, peak) {
         min(position(a, place.observer, it).altitude, position(b, place.observer, it).altitude)
     }
     return SkyEvent(SkyEventType.CONJUNCTION, peak, "${planets.getValue(a)} и ${planets.getValue(b)}",
-        "Одинаковая эклиптическая долгота. Между планетами $separation. Указана высота нижней планеты.\n$hint")
+        "Одинаковая эклиптическая долгота. Между планетами $separation. Указана высота нижней планеты.\n${observingHint(place, best)}")
 }
 
 private fun eclipseName(kind: EclipseKind, solar: Boolean): String {
