@@ -84,8 +84,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private var openObservations by mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == OPEN_OBSERVING_PLAN) openObservations = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openObservations = savedInstanceState == null && intent.action == OPEN_OBSERVING_PLAN
         enableEdgeToEdge()
         val previousProcessingFailure = PreviousProcessingFailureDetector(this).detect()
         val interruptedProcessing = ProcessingRecoveryStore(this).pendingInterrupted()
@@ -102,6 +110,8 @@ class MainActivity : ComponentActivity() {
             AstroPhotoTheme(darkTheme = true, dynamicColor = false) {
                 AstroPhotoApp(
                     whatsNewPending = whatsNewPending,
+                    openObservations = openObservations,
+                    onObservationsHandled = { openObservations = false },
                     initialProcessingFailure = previousProcessingFailure,
                     initialInterruptedProcessing = interruptedProcessing,
                     advertising = advertising
@@ -114,6 +124,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AstroPhotoApp(
     whatsNewPending: Boolean,
+    openObservations: Boolean,
+    onObservationsHandled: () -> Unit,
     initialProcessingFailure: ProcessingFailureSummary? = null,
     initialInterruptedProcessing: List<InterruptedSessionProcessing> = emptyList(),
     advertising: AstroAdsController? = null
@@ -125,6 +137,8 @@ private fun AstroPhotoApp(
     var processingFailure by remember { mutableStateOf(initialProcessingFailure) }
     var interruptedProcessing by remember { mutableStateOf(initialInterruptedProcessing) }
 
+    // Restore future reminders when the app is opened again after a force stop.
+    LaunchedEffect(Unit) { SkyReminders.refresh(context.applicationContext) }
     LaunchedEffect(Unit) {
         withFrameNanos { }
         advertising?.startStartup()
@@ -176,6 +190,17 @@ private fun AstroPhotoApp(
     val processingStates by SessionProcessingCoordinator.states.collectAsState()
     // Only the busy flag affects navigation. Progress updates belong to the active screen.
     val busy by remember { derivedStateOf { seriesState?.running == true || processingStates.values.any { it.running } } }
+    LaunchedEffect(openObservations) {
+        if (openObservations) {
+            // A notification must never take the user out of capture, processing or an open editor.
+            if (!busy && !showOnboarding && !showExitDialog && processingFailure == null &&
+                interruptedProcessing.isEmpty() && currentScreen in listOf(
+                    AppScreen.Diagnostics, AppScreen.Settings, AppScreen.Sessions)) {
+                navigation.navigateTo(AppScreen.NightPlanner)
+            }
+            onObservationsHandled()
+        }
+    }
     val sessionsVisible = currentScreen == AppScreen.Sessions ||
         (currentScreen == AppScreen.SessionDetails && selectedSession == null)
     val showWhatsNew = pendingHighlights && currentScreen == AppScreen.Diagnostics &&
