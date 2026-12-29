@@ -46,7 +46,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 private val plannerLocale = Locale.forLanguageTag("ru")
-private val dayLabel = DateTimeFormatter.ofPattern("EEE, d MMM", plannerLocale)
+internal val dayLabel = DateTimeFormatter.ofPattern("EEE, d MMM", plannerLocale)
 private val clockLabel = DateTimeFormatter.ofPattern("HH:mm", plannerLocale)
 
 @Composable
@@ -283,8 +283,13 @@ private fun PlannerTargetRow(target: PlannerTarget, position: Topocentric, first
 }
 
 @Composable
-private fun NightForecast(place: PlannerPlace, target: PlannerTarget, now: Instant, onTarget: (PlannerTarget) -> Unit) {
-    val first = firstPlannerNight(now, place)
+internal fun NightForecast(
+    place: PlannerPlace, target: PlannerTarget, now: Instant, source: CloudSource? = null,
+    onTarget: (PlannerTarget) -> Unit
+) {
+    val context = LocalContext.current.applicationContext
+    val weather = source ?: remember(context) { MetCloudSource(context) }
+    val first = remember(place, now) { firstPlannerNight(now, place) }
     AstroCard(Modifier.fillMaxWidth()) {
         Text(target.timing.title, style = MaterialTheme.typography.titleMedium)
         Text("${target.timing.description} · ${place.zone.id}", style = MaterialTheme.typography.bodySmall)
@@ -300,8 +305,8 @@ private fun NightForecast(place: PlannerPlace, target: PlannerTarget, now: Insta
                 }
             }
         }
-        key(first, place, target) {
-            val week by produceState<List<PlannerNight?>?>(null) {
+        val week by key(first, place, target) {
+            produceState<List<PlannerNight?>?>(null) {
                 value = withContext(Dispatchers.Default) {
                     (0L..6L).map { offset ->
                         ensureActive()
@@ -313,17 +318,10 @@ private fun NightForecast(place: PlannerPlace, target: PlannerTarget, now: Insta
                     }
                 }
             }
-            if (week == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            week?.forEachIndexed { index, night ->
-                Text(first.plusDays(index.toLong()).format(dayLabel), style = MaterialTheme.typography.labelLarge)
-                Text(night?.windows?.takeIf { it.isNotEmpty() }?.joinToString(" · ") {
-                    fun time(at: Instant): String {
-                        val local = at.plusSeconds(30).atZone(place.zone)
-                        val clock = local.format(clockLabel)
-                        return if (place.zone.rules.getValidOffsets(local.toLocalDateTime()).size > 1) "$clock (${local.offset})" else clock
-                    }
-                    "${time(it.start)} – ${time(it.end)}"
-                } ?: night?.emptyReason ?: "Расчёт недоступен", style = MaterialTheme.typography.bodyMedium)
+        }
+        CloudPanel(place, now, weather, week) { index, night, clouds ->
+            key(first, target, index) {
+                ForecastNightRow(first.plusDays(index.toLong()).format(dayLabel), place.zone, night, clouds)
             }
         }
     }
