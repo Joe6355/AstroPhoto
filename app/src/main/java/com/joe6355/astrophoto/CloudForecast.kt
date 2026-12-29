@@ -2,6 +2,9 @@ package com.joe6355.astrophoto
 
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** The weather service only sees a grid cell, even if the planner uses a precise map pin. */
@@ -21,6 +24,16 @@ internal data class CloudForecast(val issued: Instant, val samples: List<CloudSa
 }
 
 internal const val LOW_CLOUD_COVER = 30
+
+private val observingClock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+private val observingDateTime = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.forLanguageTag("ru"))
+
+/** Display the same minute in the list, editor and notification. Alarms retain the exact instant. */
+internal fun forecastClock(at: Instant, zone: ZoneId, withDate: Boolean = false): String {
+    val local = at.plusSeconds(30).atZone(zone)
+    val time = (if (withDate) observingDateTime else observingClock).format(local)
+    return if (zone.rules.getValidOffsets(local.toLocalDateTime()).size > 1) "$time (${local.offset})" else time
+}
 
 internal data class NightClouds(
     val observations: List<CloudSample>,

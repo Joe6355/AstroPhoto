@@ -1,5 +1,8 @@
 package com.joe6355.astrophoto
 
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
+import android.content.Intent
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.IOException
@@ -23,6 +26,24 @@ class MetCloudSourceDeviceTest {
             {"time":"2026-12-29T05:00:00Z","data":{"next_1_hours":{"details":{"cloud_area_fraction":0}}}}
         ]}}
     """.trimIndent()
+
+    @Test fun infoLinksKeepSourceLicenseAndPrivacyContactWithoutOpeningAnExternalApp() {
+        val opened = mutableListOf<String?>()
+        var installed = true
+        val context = object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
+            override fun startActivity(intent: Intent) {
+                if (!installed) throw ActivityNotFoundException()
+                assertEquals(Intent.ACTION_VIEW, intent.action)
+                opened += intent.dataString
+            }
+        }
+        val allowed = listOf(WEATHER_SOURCE, WEATHER_LICENSE, "mailto:example@example.com")
+        for (link in allowed) assertTrue(openInfoLink(context, link))
+        assertFalse(openInfoLink(context, "file:///test"))
+        installed = false
+        assertFalse(openInfoLink(context, WEATHER_SOURCE))
+        assertEquals(allowed, opened)
+    }
 
     @Test fun handlesActualFieldShapeWithoutInventingClouds() {
         val result = decodeCloudForecast(body)

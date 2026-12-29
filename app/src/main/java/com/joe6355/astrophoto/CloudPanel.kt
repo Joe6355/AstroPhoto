@@ -1,8 +1,5 @@
 package com.joe6355.astrophoto
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,12 +24,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val weatherStamp = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.forLanguageTag("ru"))
-
-internal fun forecastClock(at: Instant, zone: ZoneId): String {
-    val local = at.plusSeconds(30).atZone(zone)
-    val time = local.toLocalTime().withSecond(0).withNano(0).toString()
-    return if (zone.rules.getValidOffsets(local.toLocalDateTime()).size > 1) "$time (${local.offset})" else time
-}
 
 @Composable
 internal fun CloudPanel(
@@ -108,15 +99,7 @@ internal fun CloudPanel(
 private fun ForecastLinks() {
     val context = LocalContext.current
     var error by remember { mutableStateOf(false) }
-    fun open(url: String) {
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        } catch (_: ActivityNotFoundException) {
-            error = true
-        } catch (_: SecurityException) {
-            error = true
-        }
-    }
+    fun open(url: String) { error = !openInfoLink(context, url) }
     FlowRow {
         AstroTextButton("MET Norway", { open(WEATHER_SOURCE) })
         AstroTextButton("CC BY 4.0", { open(WEATHER_LICENSE) })
@@ -126,11 +109,14 @@ private fun ForecastLinks() {
 
 @Composable
 internal fun ForecastNightRow(
-    date: String, zone: ZoneId, night: PlannerNight?, clouds: NightClouds?
+    date: String, zone: ZoneId, night: PlannerNight?, clouds: NightClouds?, now: Instant
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (clouds?.recommended != null) colors.primary else colors.onSurfaceVariant
     val point = clouds?.recommended
+    val windows = night?.windows.orEmpty()
+    val remaining = windows.filter { it.end > now }
+    val ended = windows.isNotEmpty() && remaining.isEmpty()
     val canOpen = clouds != null && clouds.observations.isNotEmpty()
     var expanded by remember { mutableStateOf(false) }
     val control = if (canOpen) Modifier.clickable(role = Role.Button, onClickLabel = "Облачность по часам") {
@@ -139,27 +125,28 @@ internal fun ForecastNightRow(
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).then(control)
         .testTag("night-${night?.date}").padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(date, style = MaterialTheme.typography.labelLarge)
-            if (clouds != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(date, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelLarge)
+            if (clouds != null || ended) Row(verticalAlignment = Alignment.CenterVertically) {
                 val label = when {
+                    ended -> "Окно прошло"
                     point != null -> "${forecastClock(point.at, zone)} · ${point.percent} %"
-                    clouds.best != null -> "От ${clouds.best.percent} %"
-                    night?.windows?.isNotEmpty() == true -> "Нет прогноза на это время"
-                    canOpen -> "По часам"
+                    clouds?.best?.percent == 100 -> "100 %"
+                    clouds?.best != null -> "От ${clouds.best.percent} %"
+                    remaining.isEmpty() && canOpen -> "По часам"
                     else -> "Нет данных"
                 }
                 Text(label, color = accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
                 if (canOpen) AstroChevron(tint = accent)
             }
         }
-        Text(night?.windows?.takeIf { it.isNotEmpty() }?.joinToString(" · ") {
+        Text(remaining.ifEmpty { windows }.takeIf { it.isNotEmpty() }?.joinToString(" · ") {
             "${forecastClock(it.start, zone)} – ${forecastClock(it.end, zone)}"
         } ?: night?.emptyReason ?: "Расчёт недоступен", style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant)
     }
     if (expanded && clouds != null && night != null) SessionAlbumSheet("Облачность · $date", { expanded = false }) {
         Text("${zone.id} · MET Norway", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        Text("Выделено время для выбранной цели", style = MaterialTheme.typography.bodyMedium)
+        if (clouds.best != null) Text("Выделено время для выбранной цели", style = MaterialTheme.typography.bodyMedium)
         var day = night.date
         clouds.observations.forEach { sample ->
             val local = sample.at.atZone(zone)

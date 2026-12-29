@@ -35,7 +35,7 @@ class CloudPanelDeviceTest {
             AstroPhotoTheme {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     CloudPanel(place.value, now, source, listOf(night)) { _, data, clouds ->
-                        ForecastNightRow("вт, 29 дек.", place.value.zone, data, clouds)
+                        ForecastNightRow("вт, 29 дек.", place.value.zone, data, clouds, now)
                     }
                 }
             }
@@ -82,6 +82,27 @@ class CloudPanelDeviceTest {
         compose.onNodeWithText("19:00 – 00:00").assertExists()
         compose.onNodeWithTag("cloud-panel").performClick()
         compose.onNodeWithTag("cloud-fetch").assertIsEnabled()
+    }
+
+    @Test fun siteAndDeviceClocksShowTheirOwnDatesAndCollapseWhenEqual() {
+        val here = ZoneId.of("Europe/Moscow")
+        val abroad = ZoneId.of("America/New_York")
+        val instant = Instant.parse("2026-12-31T23:11:00Z")
+        val label = plannerClockText(instant, here, abroad)
+        assertTrue(label, label.contains("1 янв") && label.contains("02:11"))
+        assertTrue(label, label.substringAfter("На телефоне").contains("31 дек"))
+        assertTrue(label, label.contains("18:11"))
+        assertFalse(plannerClockText(instant, here, here).contains("На телефоне"))
+    }
+
+    @Test fun endedWindowIsDifferentFromMissingWeather() {
+        val finished = night.copy(windows = listOf(NightInterval(now.minusSeconds(1800), now)))
+        compose.setContent {
+            AstroPhotoTheme { ForecastNightRow("пн, 28–29 дек.", plannerCities.first().zone,
+                finished, NightClouds(emptyList(), null, null), now) }
+        }
+        compose.onNodeWithText("Окно прошло").assertIsDisplayed()
+        compose.onNodeWithText("Нет данных").assertDoesNotExist()
     }
 
     @Test fun sameNightHasTwoDatesEvenOnNewYearsEve() {

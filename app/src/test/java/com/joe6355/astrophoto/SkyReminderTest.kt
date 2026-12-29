@@ -68,6 +68,17 @@ class SkyReminderTest {
         assertEquals(ReminderBatch(emptyList(), emptyList()), pendingReminders(queued, later.observation.at))
     }
 
+    @Test fun astronomicalSecondsRoundToTheSameMinuteInThePlanAndReminder() {
+        val at = Instant.parse("2026-12-31T20:59:42Z")
+        val observation = plan.copy(at = at)
+        val reminder = SkyReminder(observation, 30)
+        assertEquals("00:00", forecastClock(at, site.zone))
+        assertTrue(observation.localTime.contains("1 янв"))
+        assertTrue(observation.localTime.endsWith("00:00"))
+        assertTrue(reminder.localTime.endsWith("23:30"))
+        assertEquals(at.minusSeconds(1800), reminder.trigger)
+    }
+
     @Test fun autumnClockChangeUsesElapsedMinutesWithoutAmbiguousDisplay() {
         val berlin = plan.copy(zone = ZoneId.of("Europe/Berlin"), at = Instant.parse("2026-10-25T01:30:00Z"))
         val reminder = SkyReminder(berlin, 60)

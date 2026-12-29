@@ -2,7 +2,6 @@ package com.joe6355.astrophoto
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +27,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
+import androidx.core.net.toUri
 import com.joe6355.astrophoto.ui.AstroScaffold
 import com.joe6355.astrophoto.ui.AstroSecondaryButton
 import com.joe6355.astrophoto.ui.AstroSpacing
@@ -58,7 +58,7 @@ internal fun PrivacyPolicyScreen(onBack: () -> Unit) {
         color = MaterialTheme.colorScheme.primary,
         textDecoration = TextDecoration.Underline
     ))
-    fun openLink(url: String) { linkError = !openPrivacyLink(context, url) }
+    fun openLink(url: String) { linkError = !openInfoLink(context, url) }
 
     val headingStyle = if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleMedium
         else MaterialTheme.typography.titleLarge
@@ -103,8 +103,8 @@ internal fun PrivacyPolicyScreen(onBack: () -> Unit) {
 
 private val POLICY_LINK = Regex("\\[([^\\]]+)]\\((https://[^\\s)]+|mailto:[^\\s)]+)\\)")
 
-private fun openPrivacyLink(context: Context, url: String): Boolean = runCatching {
-    val uri = Uri.parse(url)
+internal fun openInfoLink(context: Context, url: String): Boolean = runCatching {
+    val uri = url.toUri()
     require(uri.scheme == "https" || uri.scheme == "mailto")
     context.startActivity(Intent(Intent.ACTION_VIEW, uri))
     true

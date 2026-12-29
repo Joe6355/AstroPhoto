@@ -52,6 +52,15 @@ private val clockLabel = DateTimeFormatter.ofPattern("HH:mm", plannerLocale)
 private val nightStart = DateTimeFormatter.ofPattern("EEE, d", plannerLocale)
 private val nightEnd = DateTimeFormatter.ofPattern("d MMM", plannerLocale)
 
+internal fun plannerClockText(now: Instant, site: ZoneId, device: ZoneId): String {
+    val local = now.atZone(site)
+    val phone = now.atZone(device)
+    val stamp = "${local.format(dayLabel)} · ${local.format(clockLabel)}"
+    if (local.offset == phone.offset) return stamp
+    val date = if (phone.toLocalDate() != local.toLocalDate()) "${phone.format(nightEnd)} · " else ""
+    return "$stamp\nНа телефоне · $date${phone.format(clockLabel)}"
+}
+
 internal fun nightLabel(date: LocalDate): String {
     val next = date.plusDays(1)
     return if (date.month == next.month) "${date.format(nightStart)}–${next.format(nightEnd)}"
@@ -125,7 +134,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
         return
     }
     val now = plannerNow(60_000L)
-    val localClock = now.atZone(ZoneId.systemDefault())
+    val clock = plannerClockText(now, place.zone, ZoneId.systemDefault())
     val largeText = LocalDensity.current.fontScale >= 1.3f
     val sky by key(place) {
         produceState<Pair<List<TargetEntry>, List<TargetEntry>>?>(null, now) {
@@ -145,7 +154,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
                     SkyGlyph(SkySymbol.LOCATION, colors.primary, Modifier.size(26.dp))
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(place.name, style = MaterialTheme.typography.titleMedium)
-                        Text("${localClock.format(dayLabel)} · ${localClock.format(clockLabel)}", Modifier.testTag("planner-clock"),
+                        Text(clock, Modifier.testTag("planner-clock"),
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
                     if (!largeText) Text("Сменить", style = MaterialTheme.typography.labelLarge, color = colors.primary)
@@ -303,7 +312,7 @@ internal fun NightForecast(
     val first = remember(place, now) { firstPlannerNight(now, place) }
     AstroCard(Modifier.fillMaxWidth()) {
         Text(target.timing.title, style = MaterialTheme.typography.titleMedium)
-        Text("${target.timing.description} · ${place.zone.id}", style = MaterialTheme.typography.bodySmall)
+        Text(target.timing.description, style = MaterialTheme.typography.bodySmall)
         Box {
             var choosingTarget by remember { mutableStateOf(false) }
             AstroSecondaryButton("${target.label} ▾", { choosingTarget = true }, Modifier.fillMaxWidth())
@@ -334,7 +343,7 @@ internal fun NightForecast(
             key(first, target, index) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        ForecastNightRow(nightLabel(first.plusDays(index.toLong())), place.zone, night, clouds)
+                        ForecastNightRow(nightLabel(first.plusDays(index.toLong())), place.zone, night, clouds, now)
                     }
                     if (reminders != null) night?.observationFor(place, target, clouds, now)?.let {
                         ReminderBell(reminders, it)

@@ -3,8 +3,6 @@ package com.joe6355.astrophoto
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** A date identifies the whole local night, including hours after midnight. */
 internal data class Observation(
@@ -14,21 +12,13 @@ internal data class Observation(
     fun availableLeads(now: Instant): List<Int> = listOf(30, 60, 120, 360, 1440)
         .filter { at.minusSeconds(it * 60L) > now }
 
-    val localTime: String get() = reminderTime(at, zone)
+    val localTime: String get() = forecastClock(at, zone, withDate = true)
 }
 
 internal data class SkyReminder(val observation: Observation, val minutes: Int) {
     val key get() = observation.key
     val trigger: Instant get() = observation.at.minusSeconds(minutes * 60L)
-    val localTime: String get() = reminderTime(trigger, observation.zone)
-}
-
-private val reminderClock = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.forLanguageTag("ru"))
-
-private fun reminderTime(instant: Instant, zone: ZoneId): String {
-    val local = instant.atZone(zone)
-    val time = reminderClock.format(local)
-    return if (zone.rules.getValidOffsets(local.toLocalDateTime()).size > 1) "$time (${local.offset})" else time
+    val localTime: String get() = forecastClock(trigger, observation.zone, withDate = true)
 }
 
 private fun observation(
