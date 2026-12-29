@@ -67,6 +67,7 @@ internal fun plannerNow(periodMillis: Long = 2_000L): Instant {
 @Composable
 internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Boolean, requestCamera: () -> Unit,
                                 onBack: () -> Unit, onOpenCamera: (SkyGuide) -> Unit) {
+    val reminders = rememberReminderController()
     var selectedPlace by remember(store) { mutableStateOf(store.manualOverride()) }
     var choosingPlace by rememberSaveable { mutableStateOf(false) }
     var finding by rememberSaveable { mutableStateOf(false) }
@@ -84,7 +85,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     val place = selectedPlace
     if (place == null) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            AstroTopBar("Место наблюдения", onBack = onBack)
+            AstroTopBar("Место наблюдения", onBack = onBack) { ReminderBell(reminders) }
             PlannerPlacePicker(store.savedPlace(), true, store, ::choose)
         }
         return
@@ -100,7 +101,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
         return
     }
     if (showingCalendar) {
-        SkyCalendarScreen(place, plannerNow(60_000L).atZone(place.zone).toLocalDate()) { showingCalendar = false }
+        SkyCalendarScreen(place, plannerNow(60_000L).atZone(place.zone).toLocalDate(), reminders) { showingCalendar = false }
         return
     }
     val aimAt = { selected: PlannerTarget ->
@@ -124,7 +125,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
             }
         }
     }
-    AstroScaffold("План съёмки", onBack = onBack) {
+    AstroScaffold("План съёмки", onBack = onBack, actions = { ReminderBell(reminders) }) {
         LazyColumn(Modifier.fillMaxSize().testTag("planner-list"), state = plannerScroll,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             item("planner-tools") {
@@ -165,7 +166,7 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
                 }
             }
             if (forecast) item("forecast") {
-                NightForecast(place, target, now) { target = it }
+                NightForecast(place, target, now, reminders = reminders) { target = it }
                 Spacer(Modifier.height(10.dp))
             }
             val partition = sky
@@ -285,6 +286,7 @@ private fun PlannerTargetRow(target: PlannerTarget, position: Topocentric, first
 @Composable
 internal fun NightForecast(
     place: PlannerPlace, target: PlannerTarget, now: Instant, source: CloudSource? = null,
+    reminders: ReminderController? = null,
     onTarget: (PlannerTarget) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
@@ -321,7 +323,14 @@ internal fun NightForecast(
         }
         CloudPanel(place, now, weather, week) { index, night, clouds ->
             key(first, target, index) {
-                ForecastNightRow(first.plusDays(index.toLong()).format(dayLabel), place.zone, night, clouds)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        ForecastNightRow(first.plusDays(index.toLong()).format(dayLabel), place.zone, night, clouds)
+                    }
+                    if (reminders != null) night?.observationFor(place, target, clouds, now)?.let {
+                        ReminderBell(reminders, it)
+                    }
+                }
             }
         }
     }

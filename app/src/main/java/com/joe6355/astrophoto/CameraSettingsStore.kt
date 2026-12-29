@@ -199,7 +199,7 @@ class CameraSettingsStore(context: Context) {
 
     companion object {
         // Bump only for a new set of highlights, not for every patch.
-        private const val WHATS_NEW_REVISION = 34
+        private const val WHATS_NEW_REVISION = 35
         private const val WHATS_NEW_SEEN = "whats_new_seen"
         private const val ADVERTISING_ENABLED = "advertising_enabled"
         const val DEFAULT_JPEG_QUALITY = 100

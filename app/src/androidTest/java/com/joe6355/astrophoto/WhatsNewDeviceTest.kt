@@ -44,8 +44,8 @@ class WhatsNewDeviceTest {
             val prefs = context.getSharedPreferences("astrophoto_camera_settings", Context.MODE_PRIVATE)
             prefs.edit().clear().putBoolean("onboarding_seen", true).putInt("iso", 800).apply()
             assertTrue(store.hasPendingWhatsNew())
-            // 0.10.25 already showed revision 33.
-            prefs.edit().putInt("whats_new_seen", 33).apply()
+            // 0.10.26 already showed revision 34.
+            prefs.edit().putInt("whats_new_seen", 34).apply()
             assertTrue(store.hasPendingWhatsNew())
             store.markWhatsNewSeen()
             assertFalse(CameraSettingsStore(context).hasPendingWhatsNew())
@@ -76,7 +76,7 @@ class WhatsNewDeviceTest {
 
     @Test fun featuresAndDismissButtonAreReachable() {
         openSheet()
-        for (title in listOf("Карта засветки", "Звёздные треки", "Моя коллекция")) {
+        for (title in listOf("Облачность по часам", "Напоминания")) {
             compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithText("Понятно").performScrollTo().performClick()

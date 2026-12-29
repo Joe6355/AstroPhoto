@@ -51,7 +51,9 @@ private fun ColorScheme.eventColor(type: SkyEventType) = when (type) {
 }
 
 @Composable
-internal fun SkyCalendarScreen(place: PlannerPlace, today: LocalDate, onBack: () -> Unit) {
+internal fun SkyCalendarScreen(
+    place: PlannerPlace, today: LocalDate, reminders: ReminderController? = null, onBack: () -> Unit
+) {
     val base = YearMonth.from(today)
     val pager = rememberPagerState(initialPage = THIS_MONTH) { THIS_MONTH * 2 + 1 }
     val scope = rememberCoroutineScope()
@@ -136,7 +138,9 @@ internal fun SkyCalendarScreen(place: PlannerPlace, today: LocalDate, onBack: ()
                             Modifier.padding(horizontal = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (day == null && page < pager.pageCount - 1) AstroTextButton("Следующий месяц", { go(page + 1) })
                     }
-                    else -> items(shown, key = { it.title + it.peak.toString() }) { event -> CalendarEvent(event, place) }
+                    else -> items(shown, key = { it.title + it.peak.toString() }) { event ->
+                        CalendarEvent(event, place, reminders)
+                    }
                 }
                 item("calendar-source") {
                     AstroTextButton(onClick = { showInfo = true }, modifier = Modifier.testTag("calendar-info")) {
@@ -302,7 +306,7 @@ private fun EventFilters(filter: SkyEventType?, onSelect: (SkyEventType?) -> Uni
 }
 
 @Composable
-private fun CalendarEvent(event: SkyEvent, place: PlannerPlace) {
+private fun CalendarEvent(event: SkyEvent, place: PlannerPlace, reminders: ReminderController?) {
     val colors = MaterialTheme.colorScheme
     val accent = colors.eventColor(event.type)
     val symbol = when (event.type) {
@@ -327,6 +331,7 @@ private fun CalendarEvent(event: SkyEvent, place: PlannerPlace) {
                 Text("${event.type.label} · $stamp", style = MaterialTheme.typography.labelMedium, color = accent)
                 Text(event.title, style = MaterialTheme.typography.titleMedium)
             }
+            if (reminders != null) event.showerObservation(place)?.let { ReminderBell(reminders, it) }
             if (hasDetail) AstroChevron(angle = if (expanded) -90f else 90f, tint = colors.onSurfaceVariant)
         }
         Text(if (expanded) event.detail else event.detail.substringAfter('\n'),

@@ -21,12 +21,10 @@ import com.joe6355.astrophoto.ui.AstroPrimaryButton
 @Composable
 internal fun WhatsNewSheet(onDismiss: () -> Unit) {
     SessionAlbumSheet("Что нового в ${BuildConfig.VERSION_NAME}", onDismiss) {
-        Highlight(R.drawable.ic_album_route, "Карта засветки",
-            "Удерживайте точку на карте, чтобы открыть маршрут в навигаторе.")
-        Highlight(R.drawable.ic_album_trails, "Звёздные треки",
-            "Снимите серию со штатива и соедините следы звёзд в дуги.")
-        Highlight(R.drawable.ic_album_images, "Моя коллекция",
-            "В «Съёмках» теперь видно, какие звёзды и созвездия вы уже сняли.")
+        Highlight(R.drawable.ic_cloud_forecast, "Облачность по часам",
+            "В прогнозе на 7 ночей видно, когда облаков меньше и цель над горизонтом.")
+        Highlight(R.drawable.ic_observation_bell, "Напоминания",
+            "Нажмите колокольчик у ночи или метеорного потока и выберите, за сколько вас предупредить.")
         AstroPrimaryButton("Понятно", onDismiss, Modifier.fillMaxWidth().padding(top = 8.dp))
     }
 }
