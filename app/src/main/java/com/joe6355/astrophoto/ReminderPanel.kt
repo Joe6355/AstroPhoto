@@ -108,7 +108,8 @@ internal fun ReminderBell(controller: ReminderController, observation: Observati
         Box(Modifier.size(36.dp).background(
             if (active) colors.primaryContainer else colors.onSurface.copy(alpha = .045f), CircleShape),
             contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_observation_bell), label, Modifier.size(21.dp),
+            val description = if (observation == null) label else "$label · ${observation.title}, ${observation.localTime}"
+            Icon(painterResource(R.drawable.ic_observation_bell), description, Modifier.size(21.dp),
                 tint = if (active) colors.onPrimaryContainer else colors.primary)
             if (active) Box(Modifier.align(Alignment.TopEnd).padding(2.dp).size(8.dp).background(colors.primary, CircleShape))
         }
@@ -210,7 +211,7 @@ private fun ReminderEditor(
             }
             Text("Уведомление · ${planned.localTime}", style = MaterialTheme.typography.bodyLarge)
             Text(if (event.shower) "Android может задержать уведомление."
-                else "Погода может измениться. Время зафиксировано, Android может задержать уведомление.",
+                else "Прогноз может измениться. Android иногда задерживает уведомления.",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             if (blocked) NotificationSettings()
             else {

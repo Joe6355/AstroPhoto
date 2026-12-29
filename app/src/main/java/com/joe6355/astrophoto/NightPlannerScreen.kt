@@ -37,6 +37,7 @@ import com.joe6355.astrophoto.ui.theme.warning
 import io.github.cosinekitty.astronomy.Topocentric
 import kotlin.math.roundToInt
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -48,6 +49,14 @@ import kotlinx.coroutines.withContext
 private val plannerLocale = Locale.forLanguageTag("ru")
 internal val dayLabel = DateTimeFormatter.ofPattern("EEE, d MMM", plannerLocale)
 private val clockLabel = DateTimeFormatter.ofPattern("HH:mm", plannerLocale)
+private val nightStart = DateTimeFormatter.ofPattern("EEE, d", plannerLocale)
+private val nightEnd = DateTimeFormatter.ofPattern("d MMM", plannerLocale)
+
+internal fun nightLabel(date: LocalDate): String {
+    val next = date.plusDays(1)
+    return if (date.month == next.month) "${date.format(nightStart)}–${next.format(nightEnd)}"
+        else "${date.format(nightEnd)} – ${next.format(nightEnd)}"
+}
 
 @Composable
 internal fun plannerNow(periodMillis: Long = 2_000L): Instant {
@@ -325,7 +334,7 @@ internal fun NightForecast(
             key(first, target, index) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        ForecastNightRow(first.plusDays(index.toLong()).format(dayLabel), place.zone, night, clouds)
+                        ForecastNightRow(nightLabel(first.plusDays(index.toLong())), place.zone, night, clouds)
                     }
                     if (reminders != null) night?.observationFor(place, target, clouds, now)?.let {
                         ReminderBell(reminders, it)

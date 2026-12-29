@@ -138,8 +138,12 @@ class ReminderUiDeviceTest {
             compose.onNodeWithTag(tag).performScrollTo().performClick()
             compose.onNodeWithText("Снимать · ${night.localTime}").assertExists()
             compose.onNodeWithTag("lead-120").performScrollTo().performClick()
+            saveSkyScreen("remind-night")
             compose.onNodeWithTag("save-reminder").performScrollTo().performClick()
             compose.waitUntil(15_000) { SkyReminders.reminders.value == listOf(SkyReminder(night, 120)) }
+            compose.waitUntil(15_000) { compose.onAllNodesWithTag("save-reminder").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag(tag).assert(hasContentDescription("Изменить напоминание", substring = true))
+            compose.waitForIdle()
             saveSkyScreen("remind-week")
             fun selectSaved() {
                 compose.waitUntil(15_000) { compose.onAllNodesWithTag("save-reminder").fetchSemanticsNodes().isEmpty() }

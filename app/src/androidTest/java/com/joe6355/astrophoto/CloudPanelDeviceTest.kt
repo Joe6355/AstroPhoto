@@ -84,6 +84,24 @@ class CloudPanelDeviceTest {
         compose.onNodeWithTag("cloud-fetch").assertIsEnabled()
     }
 
+    @Test fun sameNightHasTwoDatesEvenOnNewYearsEve() {
+        val ordinary = nightLabel(LocalDate.of(2026, 12, 25))
+        assertTrue(ordinary, ordinary.contains("25–26 дек"))
+        val boundary = nightLabel(LocalDate.of(2026, 12, 31))
+        assertTrue(boundary, boundary.contains("31 дек"))
+        assertTrue(boundary, boundary.contains("1 янв"))
+    }
+
+    @Test fun overcastMinimumIsNotPresentedAsARecommendedHour() {
+        val covered = CloudForecast(now, listOf(CloudSample(now.plusSeconds(7200), 84)))
+        open(mutableStateOf(plannerCities.first())) { _, _ -> CloudState(covered) }
+        compose.onNodeWithText("От 84 %").assertExists()
+        compose.onNodeWithText("Мало облаков", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("20:00 · 84 %").assertDoesNotExist()
+        compose.onNodeWithTag("night-2026-12-29").performClick()
+        compose.onNodeWithText("20:00").assertExists()
+    }
+
     @Test fun actualPlannerAndRepeatedClockHour() {
         val zone = ZoneId.of("Europe/Berlin")
         assertNotEquals(forecastClock(Instant.parse("2026-10-25T00:30:00Z"), zone),

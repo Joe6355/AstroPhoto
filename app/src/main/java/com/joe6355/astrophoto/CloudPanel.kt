@@ -130,7 +130,7 @@ internal fun ForecastNightRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (clouds?.recommended != null) colors.primary else colors.onSurfaceVariant
-    val point = clouds?.recommended ?: clouds?.best
+    val point = clouds?.recommended
     val canOpen = clouds != null && clouds.observations.isNotEmpty()
     var expanded by remember { mutableStateOf(false) }
     val control = if (canOpen) Modifier.clickable(role = Role.Button, onClickLabel = "Облачность по часам") {
@@ -143,6 +143,7 @@ internal fun ForecastNightRow(
             if (clouds != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 val label = when {
                     point != null -> "${forecastClock(point.at, zone)} · ${point.percent} %"
+                    clouds.best != null -> "От ${clouds.best.percent} %"
                     night?.windows?.isNotEmpty() == true -> "Нет прогноза на это время"
                     canOpen -> "По часам"
                     else -> "Нет данных"
