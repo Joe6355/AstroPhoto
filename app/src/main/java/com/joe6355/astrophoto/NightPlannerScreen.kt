@@ -84,7 +84,8 @@ internal fun plannerNow(periodMillis: Long = 2_000L): Instant {
 
 @Composable
 internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Boolean, requestCamera: () -> Unit,
-                                onBack: () -> Unit, onOpenCamera: (SkyGuide) -> Unit) {
+                                onBack: () -> Unit, onOpenCamera: (SkyGuide) -> Unit,
+                                fromReminder: Boolean = false) {
     val reminders = rememberReminderController()
     var selectedPlace by remember(store) { mutableStateOf(store.manualOverride()) }
     var choosingPlace by rememberSaveable { mutableStateOf(false) }
@@ -104,7 +105,8 @@ internal fun NightPlannerScreen(store: PlannerPlaceStore, cameraPermission: Bool
     if (place == null) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             AstroTopBar("Место наблюдения", onBack = onBack) { ReminderBell(reminders) }
-            PlannerPlacePicker(store.savedPlace(), true, store, ::choose)
+            // A one-time GPS grant can have expired since the reminder was set.
+            PlannerPlacePicker(store.savedPlace(), !fromReminder, store, ::choose)
         }
         return
     }

@@ -173,6 +173,7 @@ private fun AstroPhotoApp(
     val navigation = remember { AppNavigationController() }
     val screenState = rememberSaveableStateHolder()
     val plannerPlaces = remember(context) { PlannerPlaceStore(context) }
+    var plannerFromReminder by remember { mutableStateOf(false) }
     // This screen leaves composition while a session is open; its scroll position must not.
     val sessionsListState = rememberLazyListState()
     val currentScreen by navigation.currentScreen
@@ -196,6 +197,7 @@ private fun AstroPhotoApp(
             if (!busy && !showOnboarding && !showExitDialog && processingFailure == null &&
                 interruptedProcessing.isEmpty() && currentScreen in listOf(
                     AppScreen.Diagnostics, AppScreen.Settings, AppScreen.Sessions)) {
+                plannerFromReminder = true
                 navigation.navigateTo(AppScreen.NightPlanner)
             }
             onObservationsHandled()
@@ -232,7 +234,8 @@ private fun AstroPhotoApp(
         mutableStateOf(context.hasCameraPermission())
     }
     var cameraPermissionBlocked by remember { mutableStateOf(false) }
-    var initialRequestSent by remember { mutableStateOf(false) }
+    // A cold notification launch needs neither camera access nor a permission dialog over the plan.
+    var initialCameraPromptHandled by rememberSaveable { mutableStateOf(openObservations) }
     val activity = context.findComponentActivity()
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -319,9 +322,10 @@ private fun AstroPhotoApp(
         navigateBack()
     }
 
-    LaunchedEffect(cameraPermissionGranted, showWhatsNew) {
-        if (!cameraPermissionGranted && !initialRequestSent && !showWhatsNew) {
-            initialRequestSent = true
+    LaunchedEffect(cameraPermissionGranted, showWhatsNew, openObservations, currentScreen) {
+        if (!cameraPermissionGranted && !initialCameraPromptHandled && !showWhatsNew &&
+            !openObservations && currentScreen == AppScreen.Diagnostics) {
+            initialCameraPromptHandled = true
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -369,7 +373,10 @@ private fun AstroPhotoApp(
                 AppScreen.Diagnostics -> {
                     AstroHomeScreen(
                         onOpenCamera = { navigateTo(AppScreen.Camera) },
-                        onOpenPlanner = { navigateTo(AppScreen.NightPlanner) },
+                        onOpenPlanner = {
+                            plannerFromReminder = false
+                            navigateTo(AppScreen.NightPlanner)
+                        },
                         onOpenSessions = { navigateTo(AppScreen.Sessions) },
                         onOpenSettings = {
                             appSettings = appSettingsStore.load()
@@ -394,6 +401,7 @@ private fun AstroPhotoApp(
                 AppScreen.NightPlanner -> screenState.SaveableStateProvider("night-planner") {
                     NightPlannerScreen(
                         store = plannerPlaces,
+                        fromReminder = plannerFromReminder,
                         cameraPermission = cameraPermissionGranted,
                         requestCamera = ::requestCameraPermission,
                         onBack = { navigateBack() },

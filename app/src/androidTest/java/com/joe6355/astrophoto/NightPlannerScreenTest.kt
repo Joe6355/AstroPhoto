@@ -147,6 +147,18 @@ class NightPlannerScreenTest {
         assertEquals(setOf("manualOverride"), preferences.all.keys)
     }
 
+    @Test fun reminderWithoutStoredCoordinatesAllowsCitySelectionWithoutAutoLocating() {
+        store.select(plannerCities.first(), true)
+        compose.setContent {
+            AstroPhotoTheme { NightPlannerScreen(store, false, { fail("Unexpected camera request") },
+                {}, {}, fromReminder = true) }
+        }
+        compose.onNodeWithText("Моё местоположение").assertIsEnabled()
+        compose.onNodeWithText("Москва").performClick()
+        compose.onNodeWithTag("planner-place").assertTextContains("Москва")
+        assertFalse(store.permissionDenied)
+    }
+
     @Test fun expiredOneTimeGrantCanPromptAgainAndExplicitDenialIsRemembered() {
         preferences.edit().putBoolean("asked", true).putBoolean("manualOverride", false).commit()
         assertFalse(store.permissionDenied)

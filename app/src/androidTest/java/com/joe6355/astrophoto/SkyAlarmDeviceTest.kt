@@ -49,6 +49,14 @@ class SkyAlarmDeviceTest {
         assertEquals(ReminderResult.OK, SkyReminders.refresh(context))
     }
 
+    /** Set a short alarm, then let instrumentation exit so System UI can cold-start the actual app. */
+    @Test fun isolatedNotificationTapProbe() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("alarmSmoke") == "tap")
+        requireEmptyTestQueue()
+        assertTrue(SkyReminders.enabled(context))
+        assertEquals(ReminderResult.OK, SkyReminders.save(context, item("smoke-tap", 15)))
+    }
+
     @Test fun deniedPermissionCannotCreateAnAlarm() = runBlocking {
         requireEmptyTestQueue()
         assumeTrue(InstrumentationRegistry.getArguments().getString("alarmSmoke") == "denied")
